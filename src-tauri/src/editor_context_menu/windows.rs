@@ -1,6 +1,6 @@
 //! Adds Markdown commands to WebView2's default context menu.
 
-use super::{command_script, EditorContext, Submenu, SUBMENUS, TAKE_CONTEXT};
+use super::{command_script, EditorContext, Scope, Submenu, SUBMENUS, TAKE_CONTEXT};
 use std::{cell::Cell, rc::Rc};
 use tauri::{AppHandle, Manager, WebviewWindow};
 use webview2_com::{
@@ -25,7 +25,8 @@ struct CommandTarget {
 struct NativeMenu {
     separator: ICoreWebView2ContextMenuItem,
     submenus: Vec<(&'static Submenu, ICoreWebView2ContextMenuItem)>,
-    table_commands: Vec<(&'static str, ICoreWebView2ContextMenuItem)>,
+    /// Items whose availability depends on the clicked place.
+    scoped: Vec<(Scope, &'static str, ICoreWebView2ContextMenuItem)>,
 }
 
 impl NativeMenu {
@@ -38,7 +39,7 @@ impl NativeMenu {
     unsafe fn new(env: &ICoreWebView2Environment9, target: &Rc<CommandTarget>) -> Result<Self> {
         let separator = Self::separator(env)?;
         let mut submenus = Vec::new();
-        let mut table_commands = Vec::new();
+        let mut scoped = Vec::new();
         for definition in SUBMENUS {
             let submenu = env.CreateContextMenuItem(
                 &HSTRING::from(definition.title),
@@ -59,11 +60,11 @@ impl NativeMenu {
                         COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
                     )?;
                     let target = Rc::clone(target);
-                    let table_only = definition.table_only;
+                    let scope = definition.scope;
                     let handler = CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
                         if let Some(id) = target.menu_id.take() {
                             if let Some(window) = target.app.get_webview_window(&target.label) {
-                                let _ = window.eval(command_script(id, command, table_only));
+                                let _ = window.eval(command_script(id, command, scope));
                             }
                         }
                         Ok(())
@@ -71,8 +72,8 @@ impl NativeMenu {
                     item.add_CustomItemSelected(&handler, &mut 0)?;
                     children.InsertValueAtIndex(index, &item)?;
                     index += 1;
-                    if table_only {
-                        table_commands.push((command, item));
+                    if scope != Scope::Text {
+                        scoped.push((scope, command, item));
                     }
                 }
             }
@@ -81,7 +82,7 @@ impl NativeMenu {
         Ok(Self {
             separator,
             submenus,
-            table_commands,
+            scoped,
         })
     }
 
@@ -90,10 +91,8 @@ impl NativeMenu {
         items: &ICoreWebView2ContextMenuItemCollection,
         context: &EditorContext,
     ) -> Result<()> {
-        if let Some(enabled) = &context.table_commands {
-            for (command, item) in &self.table_commands {
-                item.SetIsEnabled(enabled.iter().any(|entry| entry == command))?;
-            }
+        for (scope, command, item) in &self.scoped {
+            item.SetIsEnabled(context.enables(*scope, command))?;
         }
         let mut index = 0;
         items.Count(&mut index)?;
@@ -102,7 +101,7 @@ impl NativeMenu {
             index += 1;
         }
         for (definition, submenu) in &self.submenus {
-            if !definition.table_only || context.table_commands.is_some() {
+            if context.shows(definition) {
                 items.InsertValueAtIndex(index, submenu)?;
                 index += 1;
             }
