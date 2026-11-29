@@ -929,6 +929,11 @@ fn document_headings(markdown: String) -> Result<Vec<kladje::markdown::Heading>,
 }
 
 #[tauri::command(async)]
+fn table_of_contents(markdown: String) -> Result<String, String> {
+    kladje::markdown::table_of_contents(&markdown)
+}
+
+#[tauri::command(async)]
 fn diagram_sources(markdown: String) -> Result<Vec<String>, String> {
     kladje::markdown::diagram_sources(&markdown)
 }
@@ -1112,6 +1117,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
         .item(&item("insert_image", "Insert Local Image…", None)?)
         .item(&image_size)
         .item(&item("rule", "Horizontal Rule", None)?)
+        .item(&item("toc", "Table of Contents", None)?)
         .item(&date)
         .separator()
         .item(&item("fold", "Fold or Unfold at Cursor", None)?)
@@ -1360,6 +1366,7 @@ fn main() {
             window_geometry::window_bounds,
             window_geometry::restore_window_bounds,
             document_headings,
+            table_of_contents,
             check_document,
             diagram_sources,
             store_diagrams,
