@@ -239,6 +239,8 @@
         wrap = storedFlag("wrap", true);
         measure = storedFlag("measure", true);
         applyEditorLayout();
+      } else if (key === "customStyle") {
+        applyCustomStyle();
       } else if (key === "autosave") {
         autosave = storedFlag(key, false);
         $(key).checked = autosave;
@@ -2544,6 +2546,7 @@
 
   window.addEventListener("focus", () => {
     syncChecks();
+    applyCustomStyle();
     return requestDiskCheck(true);
   });
 
@@ -2657,6 +2660,48 @@
   $("zoom-smaller").addEventListener("click", () => setZoom(zoom - 0.1));
   $("zoom-larger").addEventListener("click", () => setZoom(zoom + 0.1));
   $("zoom-default").addEventListener("click", () => setZoom(1));
+
+  // ---------------------------------------------------------------- style sheet
+
+  // A CSS file of the user's own, scoped to the document by the native side.
+  // It is read again whenever the window comes forward, so edits made in
+  // another app show up on return.
+  let styleProblem = null;
+  function showStyleSetting() {
+    const path = store.get("customStyle", "");
+    $("style-remove").hidden = !path;
+    $("style-note").textContent = !path ? "Your own CSS for the preview, PDF and HTML export."
+      : styleProblem ? `${basename(path)}: ${styleProblem}`
+      : `Using ${basename(path)}. Kladje reads it again when you return to this window.`;
+  }
+  async function applyCustomStyle(announce = false) {
+    const path = store.get("customStyle", "");
+    let css = "";
+    styleProblem = null;
+    if (path) {
+      try { css = await invoke("custom_style", {path}); }
+      catch (error) {
+        styleProblem = String(error);
+        if (announce) notify(`The style sheet could not be used. ${styleProblem}`, 8000);
+      }
+    }
+    // A sheet that cannot be read keeps the last version that could.
+    if (!styleProblem) $("custom-style").textContent = css;
+    showStyleSetting();
+  }
+  $("style-choose").addEventListener("click", async () => {
+    try {
+      const path = await T.dialog.open({title: "Choose a Style Sheet", multiple: false, directory: false,
+        filters: [{name: "CSS Style Sheet", extensions: ["css"]}]});
+      if (typeof path !== "string") return;
+      store.set("customStyle", path);
+      await applyCustomStyle(true);
+    } catch (error) { showError(error); }
+  });
+  $("style-remove").addEventListener("click", () => {
+    store.set("customStyle", "");
+    return applyCustomStyle();
+  });
   // The window reopens on the section that was open last.
   function openSettings(tab = settingsTab) {
     syncSettings();
@@ -2987,6 +3032,7 @@
     if (split !== 50) setSplit(split);
     applyTheme();
     refreshChrome();
+    applyCustomStyle(true);
 
     try {
       config = await invoke("setup");

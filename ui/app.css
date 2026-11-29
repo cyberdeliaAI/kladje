@@ -606,6 +606,8 @@ dialog button { font: inherit; padding: .3rem .65rem; }
 .setting-inline { display: flex; align-items: center; gap: 6px; }
 .setting-inline output { min-width: 3.2rem; text-align: center; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 #settings .dialog-actions { padding: 10px 16px 14px; border-top: 1px solid var(--border); }
+.style-note { margin-left: 0; overflow-wrap: anywhere; }
+#style-remove[hidden] { display: none; }
 .update-state { gap: 4px; }
 .update-state .setting-note { margin-left: 0; }
 .update-title { margin: 0; color: var(--text); font-weight: 550; }

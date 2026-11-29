@@ -300,6 +300,7 @@ fn file_version(path: String) -> Result<Option<storage::Version>, String> {
 #[tauri::command(async)]
 fn export_html(
     state: State<'_, AppState>,
+    preferences: State<'_, Mutex<preferences::Store>>,
     path: String,
     markdown: String,
     title: String,
@@ -318,8 +319,37 @@ fn export_html(
         export::ExportOptions {
             line_breaks: line_breaks.unwrap_or(false),
             dark: dark.unwrap_or(false),
+            style: export_style(&preferences)?,
         },
     )
+}
+
+/// The style sheet chosen in Settings, scoped for an exported document. A sheet
+/// that cannot be read stops the export, so a file is never quietly unstyled.
+fn export_style(preferences: &Mutex<preferences::Store>) -> Result<Option<String>, String> {
+    let path = preferences
+        .lock()
+        .map_err(|e| e.to_string())?
+        .loaded()
+        .and_then(|values| values.get("customStyle")?.as_str().map(str::to_owned))
+        .filter(|path| !path.is_empty());
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    let css = kladje::style::read(Path::new(&path)).map_err(|e| {
+        format!("{e} Choose the style sheet again in Settings → Preview, or remove it.")
+    })?;
+    Ok(Some(kladje::style::scoped(
+        &css,
+        kladje::style::EXPORT_ROOT,
+    )))
+}
+
+/// The style sheet at `path`, scoped to the preview.
+#[tauri::command(async)]
+fn custom_style(path: String) -> Result<String, String> {
+    let css = kladje::style::read(Path::new(&path))?;
+    Ok(kladje::style::scoped(&css, kladje::style::PREVIEW_ROOT))
 }
 
 type Windows<'a> = State<'a, Mutex<Documents>>;
@@ -1473,6 +1503,7 @@ fn main() {
             begin_close,
             cancel_close,
             export_html,
+            custom_style,
             insert_image,
             paste_image,
             clipboard_markdown,
