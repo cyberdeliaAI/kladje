@@ -515,7 +515,7 @@
       ["table_delete_row", "Delete Row"], ["table_delete_column", "Delete Column"]],
     more: [["strike", "Strikethrough", "⇧⌘X"], ["code", "Inline Code", "⇧⌘C"], ["codeblock", "Code Block", "⌥⌘C"],
       ["math", "Inline Math", "⇧⌘M"], ["math_block", "Math Block"], ["footnote", "Footnote", "⌥⌘F"],
-      ["rule", "Horizontal Rule"], ["date_iso", "Insert Date"], sep, ["format_bar", "Hide Formatting Bar", "⌥⌘B"]],
+      ["rule", "Horizontal Rule"], ["toc", "Table of Contents"], ["date_iso", "Insert Date"], sep, ["format_bar", "Hide Formatting Bar", "⌥⌘B"]],
   };
   const FORMAT_BUTTONS = [
     ["heading", "Heading", "menu"], ["task", "Task List", "task"], ["list", "Lists and Callouts", "menu"], sep,
@@ -2785,6 +2785,15 @@
     math: () => editor.toggleWrap("$"),
     math_block: () => editor.insertBlock((selected) => ({ text: "$$\n" + selected + "\n$$", selectFrom: 3, selectTo: 3 + selected.length })),
     footnote: () => editor.insertFootnote(),
+    toc: () => runFileAction(async () => {
+      const snapshot = session.snapshot();
+      const list = await invoke("table_of_contents", {markdown: editor.getText()});
+      if (!session.isCurrent(snapshot)) return notify("The document changed. Choose Table of Contents again.");
+      if (!list) return notify("Add headings to build a table of contents.");
+      const result = editor.tableOfContents(list);
+      if (result === "updated") notify("Table of contents updated.");
+      if (result === "current") notify("The table of contents is up to date.");
+    }),
     ...Object.fromEntries(["note", "tip", "important", "warning", "caution"].map(kind => ["callout_" + kind, () =>
       editor.insertBlock((selected) => {
         const head = `> [!${kind.toUpperCase()}]\n`;
@@ -2821,7 +2830,7 @@
   const EDITING = new Set([
     "undo", "redo", "bold", "italic", "strike", "code", "link", "h1", "h2", "h3", "h4", "h5", "h6", "h0",
     "find_selection", "fold", "copy_formatted", "bullet", "numbered", "task", "quote", "codeblock", "table", "rule",
-    "highlight", "math", "math_block", "footnote", "date_iso", "date_long", "fold_all", "unfold_all",
+    "highlight", "math", "math_block", "footnote", "toc", "date_iso", "date_long", "fold_all", "unfold_all",
     ...Object.keys(TABLE_EDITS), ...IMAGE_SIZES, ...["note", "tip", "important", "warning", "caution"].map(kind => "callout_" + kind),
   ]);
 

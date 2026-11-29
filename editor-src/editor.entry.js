@@ -13,6 +13,7 @@ import { adjacentTableCell, tableRowChange } from "./table-row.mjs";
 import { readTable, tableEdit, tableMenuActions } from "./table-edit.mjs";
 import { imageAt, imageMenuActions, resizeImage } from "./image-size.mjs";
 import { footnoteChange } from "./footnote.mjs";
+import { tocBlock, tocUpdate } from "./toc.mjs";
 import { counts, counted, counting, codePoints, countLimit, selectedProseWords, totals } from "./statistics.mjs";
 import { EditorState, EditorSelection, Compartment, Text } from "@codemirror/state";
 import {
@@ -226,6 +227,21 @@ function create(parent, options = {}) {
           if (isCurrent() && imageCommands?.includes(command)) sizeImage(command, position);
         },
       };
+    },
+    /**
+     * Writes `list` into the document's table of contents, or inserts one at
+     * the cursor. Returns "updated", "current" or "inserted".
+     */
+    tableOfContents(list) {
+      const update = tocUpdate(view.state, list);
+      if (update?.current) return "current";
+      if (update) {
+        view.dispatch(update.spec);
+        view.focus();
+        return "updated";
+      }
+      api.insertBlock(() => ({text: tocBlock(list), selectFrom: 0, selectTo: 0}));
+      return "inserted";
     },
     insertFootnote() {
       view.dispatch(footnoteChange(view.state));
