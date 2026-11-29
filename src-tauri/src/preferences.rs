@@ -17,7 +17,7 @@ fn allowed(key: &str, value: &Value) -> bool {
         "sync" | "gutter" | "wrap" | "measure" | "autosave" | "pairing" | "linkPaste"
         | "htmlPaste" | "tablePaste" | "confirmImage" | "readingTime" | "focusParagraph"
         | "typewriter" | "lineBreaks" | "formatBar" | "darkExport" | "pageNumbers"
-        | "autoUpdate" => value.is_boolean(),
+        | "autoUpdate" | "keepVersions" => value.is_boolean(),
         _ => false,
     }
 }

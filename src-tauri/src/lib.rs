@@ -10,5 +10,6 @@ pub mod preferences;
 pub mod recovery;
 pub mod storage;
 pub mod updates;
+pub mod versions;
 
 pub mod images;
