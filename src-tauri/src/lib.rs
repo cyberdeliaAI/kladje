@@ -9,6 +9,7 @@ pub mod markdown;
 pub mod preferences;
 pub mod recovery;
 pub mod storage;
+pub mod style;
 pub mod updates;
 
 pub mod images;

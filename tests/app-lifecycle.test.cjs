@@ -1139,6 +1139,38 @@ test("the Updates section shows each state and offers its one action", async () 
   assert.match(a.get("notice").textContent, /^Kladje 0\.2\.0 is available\. Choose Check for Updates…/);
 });
 
+test("a chosen style sheet styles the preview, is read again on focus and can be removed", async () => {
+  let sheet = "#preview h1 { color: teal }", fails = null;
+  const a = await app({}, ({api, dialog}) => {
+    api.custom_style = ({path}) => { if (fails) throw fails; return path ? sheet : ""; };
+    dialog.open = () => "/themes/harbour.css";
+  });
+  const style = a.get("custom-style");
+  assert.equal(style.textContent, "");
+  await a.get("style-choose").handlers.click();
+  await new Promise(setImmediate);
+  assert.equal(JSON.stringify(a.settings().customStyle), "\"/themes/harbour.css\"");
+  assert.equal(style.textContent, "#preview h1 { color: teal }");
+  assert.equal(a.get("style-remove").hidden, false);
+  assert.match(a.get("style-note").textContent, /^Using harbour\.css\./);
+  // Returning to the window reads the file again; a sheet that fails keeps the last good one.
+  sheet = "#preview h1 { color: navy }";
+  await a.events.focus();
+  await new Promise(setImmediate);
+  assert.equal(style.textContent, "#preview h1 { color: navy }");
+  fails = "The style sheet is no longer there.";
+  await a.events.focus();
+  await new Promise(setImmediate);
+  assert.equal(style.textContent, "#preview h1 { color: navy }");
+  assert.equal(a.get("style-note").textContent, "harbour.css: The style sheet is no longer there.");
+  fails = null;
+  await a.get("style-remove").handlers.click();
+  await new Promise(setImmediate);
+  assert.equal(style.textContent, "");
+  assert.equal(a.get("style-remove").hidden, true);
+  assert.equal(JSON.stringify(a.settings().customStyle), "\"\"");
+});
+
 test("the settings window switches sections and mirrors the View menu", async () => {
   const a = await app();
   await a.menu("settings");
