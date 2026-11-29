@@ -976,8 +976,85 @@ fn store_diagrams(
     state.renderer.store_diagrams(diagrams)
 }
 
+/// Menu shortcuts by item id. Tauri cannot read an accelerator back from an
+/// item, so the menu records them while it is built.
+struct MenuShortcuts(std::collections::HashMap<String, String>);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MenuCommand {
+    id: String,
+    title: String,
+    /// The submenus that lead to the item, such as ["Format", "Table"].
+    path: Vec<String>,
+    shortcut: Option<String>,
+    checked: Option<bool>,
+}
+
+fn collect_commands(
+    items: Vec<tauri::menu::MenuItemKind<tauri::Wry>>,
+    path: &mut Vec<String>,
+    shortcuts: &MenuShortcuts,
+    out: &mut Vec<MenuCommand>,
+) -> tauri::Result<()> {
+    use tauri::menu::MenuItemKind;
+    for item in items {
+        let (id, title, checked) = match item {
+            MenuItemKind::Submenu(submenu) => {
+                path.push(submenu.text()?);
+                collect_commands(submenu.items()?, path, shortcuts, out)?;
+                path.pop();
+                continue;
+            }
+            MenuItemKind::MenuItem(item) => (item.id().0.clone(), item.text()?, None),
+            MenuItemKind::Check(item) => {
+                (item.id().0.clone(), item.text()?, Some(item.is_checked()?))
+            }
+            // System items (Copy, Hide, Minimize…) and icons run natively.
+            _ => continue,
+        };
+        // Recent documents belong to Quick Open; the palette does not list itself.
+        if id.starts_with("recent:") || id == "command_palette" {
+            continue;
+        }
+        out.push(MenuCommand {
+            shortcut: shortcuts.0.get(&id).cloned(),
+            id,
+            title,
+            path: path.clone(),
+            checked,
+        });
+    }
+    Ok(())
+}
+
+/// Every command of the menu bar, in menu order, for the command palette.
+#[tauri::command]
+fn menu_commands(
+    app: AppHandle,
+    shortcuts: State<'_, MenuShortcuts>,
+) -> Result<Vec<MenuCommand>, String> {
+    let menu = app.menu().ok_or("The menu is not ready yet.")?;
+    let mut commands = Vec::new();
+    collect_commands(
+        menu.items().map_err(|e| e.to_string())?,
+        &mut Vec::new(),
+        &shortcuts,
+        &mut commands,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(commands)
+}
+
 fn build_menu(app: &AppHandle) -> tauri::Result<()> {
+    let shortcuts = std::cell::RefCell::new(std::collections::HashMap::new());
+    let remember = |id: &str, accelerator: Option<&str>| {
+        if let Some(a) = accelerator {
+            shortcuts.borrow_mut().insert(id.to_owned(), a.to_owned());
+        }
+    };
     let item = |id: &str, text: &str, accelerator: Option<&str>| {
+        remember(id, accelerator);
         let mut builder = MenuItemBuilder::with_id(id, text);
         if let Some(a) = accelerator {
             builder = builder.accelerator(a);
@@ -1163,6 +1240,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
     }
     let mut checks = Vec::new();
     let mut check = |id: &str, label: &str, accelerator: Option<&str>| -> tauri::Result<_> {
+        remember(id, accelerator);
         let item = CheckMenuItem::with_id(app, id, label, true, false, accelerator)?;
         checks.push(item.clone());
         Ok(item)
@@ -1174,6 +1252,12 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
         .build()?;
 
     let view = SubmenuBuilder::new(app, "View")
+        .item(&item(
+            "command_palette",
+            "Command Palette…",
+            Some("CmdOrCtrl+Shift+P"),
+        )?)
+        .separator()
         .item(&check(
             "view_editor",
             "Editor Only",
@@ -1273,6 +1357,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
     };
     let menu = menu.item(&help.build()?);
     app.set_menu(menu.build()?)?;
+    app.manage(MenuShortcuts(shortcuts.take()));
     #[cfg(target_os = "macos")]
     app.run_on_main_thread(|| {
         use objc2::{sel, MainThreadMarker};
@@ -1390,6 +1475,7 @@ fn main() {
             take_pending_open,
             update_history,
             set_menu_checks,
+            menu_commands,
             sync_document_icon,
             read_preferences,
             set_preference,
