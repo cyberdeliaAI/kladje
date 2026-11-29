@@ -14,16 +14,44 @@ const ATTRIBUTE = /([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+
 // Attributes a Markdown image can express. Anything else keeps the HTML.
 const MARKDOWN_ATTRIBUTES = new Set(["src", "alt", "title"]);
 
-const ENTITIES = {amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: "\u00a0"};
-const unescapeHtml = text => text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name) => {
-  if (name[0] === "#") {
-    const code = name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
-    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+// A character reference, which Markdown and HTML both read as one character.
+const REFERENCE = /^&(?:#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[A-Za-z][A-Za-z0-9]{1,31});/;
+const ATTRIBUTE_ESCAPES = {"&": "&amp;", "\"": "&quot;", "<": "&lt;", ">": "&gt;"};
+const PUNCTUATION = /[!-\/:-@\[-`{-~]/;
+
+/**
+ * Markdown source text as an HTML attribute value with the same meaning:
+ * backslash escapes become their character, character references stay as
+ * they are, and other characters are escaped for a double-quoted attribute.
+ */
+function markdownToAttribute(text) {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "\\" && PUNCTUATION.test(text[i + 1] ?? "")) {
+      i++;
+      out += ATTRIBUTE_ESCAPES[text[i]] ?? text[i];
+      continue;
+    }
+    const reference = c === "&" ? REFERENCE.exec(text.slice(i)) : null;
+    if (reference) {
+      out += reference[0];
+      i += reference[0].length - 1;
+      continue;
+    }
+    out += ATTRIBUTE_ESCAPES[c] ?? c;
   }
-  return ENTITIES[name.toLowerCase()] ?? entity;
-});
-const escapeAttribute = text => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const unescapeMarkdown = text => text.replace(/\\([!-\/:-@\[-`{-~])/g, "$1");
+  return out;
+}
+
+/** An HTML attribute value as Markdown text with the same meaning. */
+function attributeToMarkdown(value) {
+  return value.replace(/&(quot|#34|#39|apos|amp);/g, (reference, name, offset) => {
+    if (name !== "amp") return name === "quot" || name === "#34" ? "\"" : "'";
+    // An & that would start a reference of its own stays written as &amp;.
+    return REFERENCE.test("&" + value.slice(offset + reference.length)) ? reference : "&";
+  });
+}
 const escapeAlt = text => text.replace(/[\\\[\]]/g, "\\$&");
 
 /** A Markdown link destination in the form readers parse it. */
@@ -32,10 +60,10 @@ function markdownDestination(src) {
   return /[\s<>]/.test(src) || !balanced ? "<" + src.replace(/[<>]/g, encodeURIComponent) + ">" : src;
 }
 
-function markdownTitle(title) {
-  return title == null ? "" : ` "${title.replace(/["\\]/g, "\\$&")}"`;
-}
+const markdownTitle = title => ` "${title.replace(/["\\]/g, "\\$&")}"`;
 
+// Both kinds of image keep their values as HTML attribute values, valid inside
+// double quotes and with character references as written.
 function readMarkdown(state, node) {
   const marks = node.getChildren("LinkMark");
   const close = marks.find(mark => state.sliceDoc(mark.from, mark.to) === "]");
@@ -43,14 +71,14 @@ function readMarkdown(state, node) {
   // Reference images keep their size with the definition, elsewhere.
   if (!close || !url || node.getChild("LinkLabel")) return null;
   let src = state.sliceDoc(url.from, url.to);
-  src = src.startsWith("<") && src.endsWith(">") ? src.slice(1, -1) : unescapeMarkdown(src);
+  if (src.startsWith("<") && src.endsWith(">")) src = src.slice(1, -1);
   const title = node.getChild("LinkTitle");
-  return {
-    kind: "markdown", from: node.from, to: node.to,
-    src, alt: unescapeMarkdown(state.sliceDoc(node.from + 2, close.from)),
-    title: title ? unescapeMarkdown(state.sliceDoc(title.from + 1, title.to - 1)) : null,
-    attributes: [], width: null, selfClosing: false,
-  };
+  const attributes = [
+    ["src", markdownToAttribute(src).replace(/ /g, "%20")],
+    ["alt", markdownToAttribute(state.sliceDoc(node.from + 2, close.from))],
+  ];
+  if (title) attributes.push(["title", markdownToAttribute(state.sliceDoc(title.from + 1, title.to - 1))]);
+  return {kind: "markdown", from: node.from, to: node.to, attributes, width: null, selfClosing: false};
 }
 
 function readHtml(text, offset) {
@@ -58,15 +86,13 @@ function readHtml(text, offset) {
   const attributes = [];
   for (const [, name, ...values] of inner.matchAll(ATTRIBUTE)) {
     const raw = values.find(value => value !== undefined);
-    attributes.push([name.toLowerCase(), raw === undefined ? "" : unescapeHtml(raw)]);
+    // A single-quoted value may hold a double quote; everything else stays as written.
+    attributes.push([name.toLowerCase(), raw === undefined ? "" : raw.replace(/"/g, "&quot;")]);
   }
   const value = name => attributes.find(([key]) => key === name)?.[1] ?? null;
   if (value("src") === null) return null;
-  return {
-    kind: "html", from: offset, to: offset + text.length,
-    src: value("src"), alt: value("alt") ?? "", title: value("title"),
-    attributes, width: value("width"), selfClosing: text.endsWith("/>"),
-  };
+  return {kind: "html", from: offset, to: offset + text.length, attributes, width: value("width"),
+    selfClosing: text.endsWith("/>")};
 }
 
 /**
@@ -100,20 +126,17 @@ export function imageMenuActions(image) {
 
 /** The text of `image` at `width`, or at its original size for null. */
 export function writeImage(image, width) {
-  let attributes = image.kind === "html" ? image.attributes.filter(([name]) => name !== "width")
-    : [["src", image.src], ["alt", image.alt], ...(image.title == null ? [] : [["title", image.title]])];
+  let attributes = image.attributes.filter(([name]) => name !== "width");
   if (width !== null) {
     // The height follows the width, so a fixed height would distort the picture.
     attributes = [...attributes.filter(([name]) => name !== "height"), ["width", width]];
   } else if (attributes.every(([name]) => MARKDOWN_ATTRIBUTES.has(name))) {
     const value = name => attributes.find(([key]) => key === name)?.[1];
-    return `![${escapeAlt(value("alt") ?? "")}](${markdownDestination(value("src"))}${markdownTitle(value("title") ?? null)})`;
+    const title = value("title");
+    return `![${escapeAlt(attributeToMarkdown(value("alt") ?? ""))}](${markdownDestination(attributeToMarkdown(value("src")))}` +
+      `${title == null ? "" : markdownTitle(attributeToMarkdown(title))})`;
   }
-  const written = attributes.map(([name, value]) => {
-    const encoded = name === "src" && image.kind === "markdown" ? value.replace(/ /g, "%20") : value;
-    return `${name}="${escapeAttribute(encoded)}"`;
-  });
-  return `<img ${written.join(" ")}${image.selfClosing ? " />" : ">"}`;
+  return `<img ${attributes.map(([name, value]) => `${name}="${value}"`).join(" ")}${image.selfClosing ? " />" : ">"}`;
 }
 
 /**

@@ -286,6 +286,13 @@ fn move_document(
     Ok(moved)
 }
 
+fn now_millis() -> Result<u64, String> {
+    Ok(std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_millis() as u64)
+}
+
 /// Keeps the text just saved at `path` as its newest version.
 #[tauri::command(async)]
 fn record_version(
@@ -295,11 +302,7 @@ fn record_version(
 ) -> Result<(), String> {
     let path = Path::new(&path);
     fileio::markdown_path(path)?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| e.to_string())?
-        .as_millis() as u64;
-    versions.record(path, &content, now)
+    versions.record(path, &content, now_millis()?)
 }
 
 #[tauri::command(async)]
@@ -307,7 +310,7 @@ fn list_versions(
     versions: State<'_, kladje::versions::Store>,
     path: String,
 ) -> Result<Vec<kladje::versions::Version>, String> {
-    versions.list(Path::new(&path))
+    versions.list(Path::new(&path), now_millis()?)
 }
 
 #[tauri::command(async)]
@@ -316,7 +319,7 @@ fn read_version(
     path: String,
     time: u64,
 ) -> Result<String, String> {
-    versions.read(Path::new(&path), time)
+    versions.read(Path::new(&path), time, now_millis()?)
 }
 
 #[tauri::command(async)]
@@ -1554,9 +1557,14 @@ fn main() {
             app.manage(Mutex::new(history::Store::new(
                 app.path().app_data_dir()?.join("recent-documents.json"),
             )));
-            app.manage(kladje::versions::Store::new(
-                app.path().app_data_dir()?.join("versions-v1"),
-            ));
+            let versions =
+                kladje::versions::Store::new(app.path().app_data_dir()?.join("versions-v1"));
+            // Versions past 90 days go at start, also for documents never saved again.
+            if let Ok(now) = now_millis() {
+                let root = app.path().app_data_dir()?.join("versions-v1");
+                std::thread::spawn(move || kladje::versions::Store::new(root).expire_all(now));
+            }
+            app.manage(versions);
             app.manage(Mutex::new(Documents::new(
                 app.path().app_data_dir()?.join("recovery-v1"),
             )));
