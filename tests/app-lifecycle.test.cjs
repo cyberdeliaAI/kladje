@@ -618,6 +618,49 @@ test("HTML export hands over the diagrams it could draw and exports the rest as 
   assert.match(a.get("notice").textContent, /Exported a\.html/);
 });
 
+test("saving keeps a version, and Version History compares and restores one", async () => {
+  const a = await app();
+  const recorded = [];
+  a.api.record_version = args => { recorded.push({...args}); };
+  a.edit("draft one");
+  await a.menu("save");
+  assert.deepEqual(recorded.map(r => [r.path, r.content]), [["/notes/a.md", "draft one"]]);
+  // Turned off, saving keeps nothing.
+  a.get("keepVersions").checked = false;
+  a.get("keepVersions").handlers.change();
+  a.edit("draft two");
+  await a.menu("save");
+  assert.equal(recorded.length, 1);
+  a.api.list_versions = () => [{time: Date.now() - 60000, bytes: 9}, {time: 86400000, bytes: 2048}];
+  a.api.read_version = ({time}) => time === 86400000 ? "very old" : "draft one";
+  // The harness records each comparison view it is asked to build.
+  const original = a.comparisons.length;
+  await a.menu("version_history");
+  const dialog = a.get("versions");
+  assert.equal(dialog.open, true);
+  assert.equal(a.get("versions-list").children.length, 2);
+  assert.equal(a.comparisons.length, original + 1);
+  assert.equal(a.comparisons.at(-1).disk, "draft one");
+  assert.equal(a.comparisons.at(-1).mine, "draft two");
+  assert.match(a.get("versions-summary").textContent, /changed section/);
+  await a.get("versions-list").children[1].handlers.click();
+  assert.equal(a.comparisons.at(-1).disk, "very old");
+  assert.equal(a.comparisons.at(-2).destroyed, true);
+  assert.equal(a.get("versions-restore").disabled, false);
+  a.get("versions-restore").handlers.click();
+  assert.equal(dialog.open, false);
+  assert.equal(a.text(), "very old");
+  assert.match(a.get("notice").textContent, /^Restored the version of/);
+});
+
+test("Version History explains an unsaved document and an empty history", async () => {
+  const a = await app();
+  a.api.list_versions = () => [];
+  await a.menu("version_history");
+  assert.match(a.get("notice").textContent, /No earlier versions yet/);
+  assert.equal(a.get("versions").open, undefined);
+});
+
 test("Word export asks before replacing a file and reports pictures it left out", async () => {
   const a = await app();
   a.edit("# Notes\n\n![Far](https://example.com/a.png)");

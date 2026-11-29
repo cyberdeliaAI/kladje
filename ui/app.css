@@ -554,23 +554,33 @@ dialog button { font: inherit; padding: .3rem .65rem; }
 #heading-count { margin: .2rem 0 .6rem; color: var(--text-muted); font-size: 12px; }
 #comparison { width: min(62rem, 94vw); }
 .comparison-labels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; margin: .3rem 0; font-weight: 600; }
-#comparison-view { margin: 0 0 .8rem; border: 1px solid var(--border); }
-#comparison-view .cm-mergeView { height: 52vh; overflow: auto; }
-#comparison-view .cm-editor { background: var(--bg); color: var(--text); }
-#comparison-view .cm-scroller { font: calc(12.5px * var(--zoom)) / 1.6 var(--mono); }
-#comparison-view .cm-gutters { background: var(--bg-chrome); color: var(--text-faint); border-color: var(--border); }
-#comparison-view .cm-content:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+:is(#comparison-view, #versions-view) { margin: 0 0 .8rem; border: 1px solid var(--border); }
+#versions { width: min(70rem, 96vw); }
+.versions-body { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: .75rem; }
+#versions-list { max-height: 56vh; overflow: auto; padding: 4px; border: 1px solid var(--border); border-radius: 7px; align-self: start; }
+#versions-list:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+#versions-view .cm-mergeView { height: 52vh; }
+.versions-clear { margin: .2rem 0 0 1.45rem; }
+@media (max-width: 760px) {
+  .versions-body { grid-template-columns: minmax(0, 1fr); }
+  #versions-list { max-height: 18vh; }
+}
+:is(#comparison-view, #versions-view) .cm-mergeView { height: 52vh; overflow: auto; }
+:is(#comparison-view, #versions-view) .cm-editor { background: var(--bg); color: var(--text); }
+:is(#comparison-view, #versions-view) .cm-scroller { font: calc(12.5px * var(--zoom)) / 1.6 var(--mono); }
+:is(#comparison-view, #versions-view) .cm-gutters { background: var(--bg-chrome); color: var(--text-faint); border-color: var(--border); }
+:is(#comparison-view, #versions-view) .cm-content:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 /* One hue per side, from the app palette, so both themes stay legible. */
-#comparison-view .cm-merge-a .cm-changedLine { background: color-mix(in srgb, var(--accent) 13%, transparent); }
-#comparison-view .cm-merge-a .cm-changedText { background: color-mix(in srgb, var(--accent) 34%, transparent); }
-#comparison-view .cm-merge-b .cm-changedLine { background: color-mix(in srgb, var(--ed-link) 13%, transparent); }
-#comparison-view .cm-merge-b .cm-changedText { background: color-mix(in srgb, var(--ed-link) 30%, transparent); }
-#comparison-view .cm-changeGutter { width: 3px; padding: 0; }
-#comparison-view .cm-merge-a .cm-changedLineGutter { background: var(--accent); }
-#comparison-view .cm-merge-b .cm-changedLineGutter { background: var(--ed-link); }
-#comparison-view .cm-collapsedLines { padding: 3px 12px; background: var(--bg-chrome); color: var(--text-muted); font-family: var(--sans); }
+:is(#comparison-view, #versions-view) .cm-merge-a .cm-changedLine { background: color-mix(in srgb, var(--accent) 13%, transparent); }
+:is(#comparison-view, #versions-view) .cm-merge-a .cm-changedText { background: color-mix(in srgb, var(--accent) 34%, transparent); }
+:is(#comparison-view, #versions-view) .cm-merge-b .cm-changedLine { background: color-mix(in srgb, var(--ed-link) 13%, transparent); }
+:is(#comparison-view, #versions-view) .cm-merge-b .cm-changedText { background: color-mix(in srgb, var(--ed-link) 30%, transparent); }
+:is(#comparison-view, #versions-view) .cm-changeGutter { width: 3px; padding: 0; }
+:is(#comparison-view, #versions-view) .cm-merge-a .cm-changedLineGutter { background: var(--accent); }
+:is(#comparison-view, #versions-view) .cm-merge-b .cm-changedLineGutter { background: var(--ed-link); }
+:is(#comparison-view, #versions-view) .cm-collapsedLines { padding: 3px 12px; background: var(--bg-chrome); color: var(--text-muted); font-family: var(--sans); }
 @media (max-width: 640px) {
-  #comparison-view .cm-mergeView { height: 40vh; }
+  :is(#comparison-view, #versions-view) .cm-mergeView { height: 40vh; }
 }
 
 /* Settings: a tab bar with icons over rows of labelled options. */

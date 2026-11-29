@@ -83,7 +83,7 @@
   let syncEnabled = storedFlag("sync", true);
   let gutter = storedFlag("gutter", false), wrap = storedFlag("wrap", true), measure = storedFlag("measure", true);
   const settings = $("settings");
-  const writing = {pairing:true, linkPaste:true, htmlPaste:false, tablePaste:false, confirmImage:true, readingTime:false, focusParagraph:false, typewriter:false, lineBreaks:true, darkExport:false, pageNumbers:false, formatBar:true, autoUpdate:true};
+  const writing = {pairing:true, linkPaste:true, htmlPaste:false, tablePaste:false, confirmImage:true, readingTime:false, focusParagraph:false, typewriter:false, lineBreaks:true, darkExport:false, pageNumbers:false, formatBar:true, autoUpdate:true, keepVersions:true};
   for (const [key, fallback] of Object.entries(writing)) {
     writing[key] = storedFlag(key, fallback);
     const control = $(key);
@@ -2071,6 +2071,8 @@
     doc.name = basename(path);
     if (confirmed && moved) await rememberPath(path);
     if (confirmed) doc.recovered = false;
+    // The saved text becomes an earlier version once it is on disk.
+    if (confirmed && writing.keepVersions) invoke("record_version", {path, content: snapshot.content}).catch(report);
     if (!confirmed) session.requireSave();
     const clean = confirmed && session.acknowledge(snapshot);
     if (clean) clearRecovery();
@@ -2125,6 +2127,115 @@
     discardComparison();
     comparisonView = window.KladjeEditor.compare($("comparison-view"), source, disk);
   }
+
+  // ---------------------------------------------------------------- version history
+
+  // Earlier saved versions of this document, compared with the window's text.
+  const versionsDialog = $("versions"), versionsList = $("versions-list");
+  let versionEntries = [], versionActive = -1, versionText = null, versionsView = null, versionRequest = 0;
+  function versionLabel(time) {
+    const date = new Date(time), today = new Date();
+    const day = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    const clock = date.toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit"});
+    if (time >= day) return `Today, ${clock}`;
+    if (time >= day - 86400000) return `Yesterday, ${clock}`;
+    return `${date.toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric"})}, ${clock}`;
+  }
+  const sizeLabel = bytes => bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} KB`;
+  function discardVersionsView() {
+    versionsView?.destroy();
+    versionsView = null;
+  }
+  async function selectVersion(index) {
+    const entry = versionEntries[index];
+    if (!entry) return;
+    versionActive = index;
+    [...versionsList.children].forEach((option, i) => option.setAttribute("aria-selected", String(i === index)));
+    versionsList.setAttribute("aria-activedescendant", "version-" + index);
+    const request = ++versionRequest;
+    $("versions-restore").disabled = true;
+    let text;
+    try { text = (await invoke("read_version", {path: doc.path, time: entry.time})).replace(/\r\n?/g, "\n"); }
+    catch (error) { $("versions-summary").textContent = String(error); return; }
+    if (request !== versionRequest || !versionsDialog.open) return;
+    versionText = text;
+    const mine = editor.getText();
+    discardVersionsView();
+    let sections = 0;
+    if (mine.length > 512 * 1024 || text.length > 512 * 1024) {
+      $("versions-summary").textContent = "This version is too large to compare here. Restore still puts it in the window.";
+    } else {
+      sections = window.KladjeEditor.changedSections(mine, text);
+      $("versions-summary").textContent = sections === 0 ? "This version has the same text as the window."
+        : `${sections} changed section${sections === 1 ? "" : "s"}. Restore puts this version in the window; save to keep it.`;
+      versionsView = window.KladjeEditor.compare($("versions-view"), mine, text,
+        {a: "This window, read-only", b: "Earlier version, read-only"});
+    }
+    for (const id of ["versions-previous", "versions-next"]) $(id).disabled = sections === 0;
+    $("versions-restore").disabled = text === mine;
+  }
+  async function showVersionHistory() {
+    if (!doc.path) return notify("Save the document first. Kladje keeps a version after each save.");
+    const entries = await invoke("list_versions", {path: doc.path});
+    if (closing || modalOpen()) return;
+    if (!entries.length) {
+      return notify(writing.keepVersions ? "No earlier versions yet. Kladje keeps one after each save."
+        : "Earlier versions are turned off in Settings → General.", 8000);
+    }
+    versionEntries = entries;
+    versionsList.replaceChildren(...entries.map((entry, index) => {
+      const option = document.createElement("div");
+      option.id = "version-" + index;
+      option.className = "quick-open-result";
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", "false");
+      option.dataset.time = String(entry.time);
+      const name = document.createElement("span");
+      name.className = "quick-open-result-name";
+      name.textContent = versionLabel(entry.time);
+      const detail = document.createElement("span");
+      detail.className = "quick-open-result-detail";
+      detail.textContent = sizeLabel(entry.bytes);
+      option.append(name, detail);
+      option.addEventListener("click", () => selectVersion(index));
+      return option;
+    }));
+    versionsDialog.showModal();
+    await selectVersion(0);
+  }
+  versionsList.addEventListener("keydown", event => {
+    const step = {ArrowDown: 1, ArrowUp: -1}[event.key];
+    if (!step || !versionEntries.length) return;
+    event.preventDefault();
+    selectVersion(Math.min(versionEntries.length - 1, Math.max(0, versionActive + step)));
+  });
+  $("versions-previous").addEventListener("click", () => versionsView?.previous());
+  $("versions-next").addEventListener("click", () => versionsView?.next());
+  $("versions-restore").addEventListener("click", () => {
+    const text = versionText, entry = versionEntries[versionActive];
+    if (text === null || !entry) return;
+    versionsDialog.close();
+    // One edit, so Undo brings the window's text back.
+    editor.replaceText(text);
+    notify(`Restored the version of ${versionLabel(entry.time)} · save to keep it`, 8000);
+  });
+  versionsDialog.addEventListener("close", () => {
+    if (versionsDialog.open) return;
+    discardVersionsView();
+    versionEntries = [];
+    versionText = null;
+    versionActive = -1;
+    versionRequest++;
+  });
+  $("versions-clear").addEventListener("click", async () => {
+    try {
+      if (!await T.dialog.ask("Remove the earlier versions of all documents? This cannot be undone. Your documents themselves stay as they are.", {
+        title: "Remove All Versions", kind: "warning", okLabel: "Remove Versions", cancelLabel: "Cancel",
+      })) return;
+      await invoke("clear_versions");
+      notify("Earlier versions removed");
+    } catch (error) { showError(error); }
+  });
 
   // ---------------------------------------------------------------- rename, move and duplicate
 
@@ -2861,6 +2972,7 @@
     command_palette: () => showCommandPalette(),
     new_template: () => runFileAction(newFromTemplate),
     compare_disk: () => runFileAction(compareWithDisk),
+    version_history: () => runFileAction(showVersionHistory),
     rename: () => runFileAction(renameDocument),
     move_to: () => runFileAction(moveDocumentTo),
     duplicate: () => runFileAction(duplicateDocument),
@@ -3016,7 +3128,7 @@
   ]);
 
   function modalOpen() {
-    return (outline.open && !sidebarOpen) || quickOpen.open || palette.open || comparison.open || settings.open || rename.open;
+    return (outline.open && !sidebarOpen) || quickOpen.open || palette.open || comparison.open || versionsDialog.open || settings.open || rename.open;
   }
 
   if (onMac || onWindows) {

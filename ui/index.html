@@ -144,6 +144,14 @@
           </div>
         </div>
         <div class="setting-row">
+          <span class="setting-label" id="label-versions">Versions</span>
+          <div class="setting-options" role="group" aria-labelledby="label-versions">
+            <label><input type="checkbox" id="keepVersions"> Keep earlier versions of saved documents</label>
+            <p class="setting-note">After each save, Kladje keeps the text in its own folder on this computer, never beside your files: one per five minutes today, one per day for a month and one per week up to 90 days. Open them with File → Version History.</p>
+            <div class="setting-inline versions-clear"><button type="button" id="versions-clear">Remove All Versions…</button></div>
+          </div>
+        </div>
+        <div class="setting-row">
           <span class="setting-label" id="label-pasting">Pasting</span>
           <div class="setting-options" role="group" aria-labelledby="label-pasting">
             <label><input type="checkbox" id="linkPaste"> Paste a URL over selected text as a link</label>
@@ -280,6 +288,21 @@
       <input id="rename-name" type="text" aria-label="File name" spellcheck="false" autocomplete="off">
       <p id="rename-error" class="dialog-error" role="alert"></p>
       <div class="dialog-actions"><button type="button" id="rename-cancel">Cancel</button><button type="submit">Rename</button></div>
+    </form>
+  </dialog>
+  <dialog id="versions" aria-labelledby="versions-title" aria-describedby="versions-summary">
+    <h2 id="versions-title">Version History</h2>
+    <p id="versions-summary"></p>
+    <div class="versions-body">
+      <div id="versions-list" role="listbox" aria-label="Earlier versions" tabindex="0"></div>
+      <div class="versions-compare">
+        <div class="comparison-labels" aria-hidden="true"><span>This window</span><span>Earlier version</span></div>
+        <div id="versions-view"></div>
+      </div>
+    </div>
+    <form method="dialog" class="dialog-actions">
+      <button type="button" id="versions-previous">Previous Change</button><button type="button" id="versions-next">Next Change</button>
+      <button type="button" id="versions-restore" disabled>Restore This Version</button><button autofocus>Close</button>
     </form>
   </dialog>
   <dialog id="comparison" aria-labelledby="comparison-title" aria-describedby="comparison-summary">

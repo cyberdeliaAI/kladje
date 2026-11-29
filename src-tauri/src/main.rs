@@ -277,7 +277,51 @@ fn move_document(
     docs.available(window.label(), to)?;
     let moved = storage::move_noclobber(from, to, expected.as_ref())?;
     docs.bind(window.label(), to)?;
+    // Earlier versions belong to the document, wherever it goes.
+    if let Some(versions) = window.try_state::<kladje::versions::Store>() {
+        if let Err(e) = versions.moved(from, to) {
+            eprintln!("Versions: {e}");
+        }
+    }
     Ok(moved)
+}
+
+/// Keeps the text just saved at `path` as its newest version.
+#[tauri::command(async)]
+fn record_version(
+    versions: State<'_, kladje::versions::Store>,
+    path: String,
+    content: String,
+) -> Result<(), String> {
+    let path = Path::new(&path);
+    fileio::markdown_path(path)?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_millis() as u64;
+    versions.record(path, &content, now)
+}
+
+#[tauri::command(async)]
+fn list_versions(
+    versions: State<'_, kladje::versions::Store>,
+    path: String,
+) -> Result<Vec<kladje::versions::Version>, String> {
+    versions.list(Path::new(&path))
+}
+
+#[tauri::command(async)]
+fn read_version(
+    versions: State<'_, kladje::versions::Store>,
+    path: String,
+    time: u64,
+) -> Result<String, String> {
+    versions.read(Path::new(&path), time)
+}
+
+#[tauri::command(async)]
+fn clear_versions(versions: State<'_, kladje::versions::Store>) -> Result<(), String> {
+    versions.clear()
 }
 
 #[tauri::command(async)]
@@ -1161,6 +1205,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
         .item(&item("rename", "Rename…", None)?)
         .item(&item("move_to", "Move To…", None)?)
         .item(&item("compare_disk", "Compare with Disk…", None)?)
+        .item(&item("version_history", "Version History…", None)?)
         .separator()
         .item(&item("import", "Import…", Some("CmdOrCtrl+Shift+I"))?)
         .item(&export)
@@ -1509,6 +1554,9 @@ fn main() {
             app.manage(Mutex::new(history::Store::new(
                 app.path().app_data_dir()?.join("recent-documents.json"),
             )));
+            app.manage(kladje::versions::Store::new(
+                app.path().app_data_dir()?.join("versions-v1"),
+            ));
             app.manage(Mutex::new(Documents::new(
                 app.path().app_data_dir()?.join("recovery-v1"),
             )));
@@ -1557,6 +1605,10 @@ fn main() {
             write_file,
             save_protected_copy,
             move_document,
+            record_version,
+            list_versions,
+            read_version,
+            clear_versions,
             file_stamp,
             file_version,
             recovery_list,
