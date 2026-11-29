@@ -478,6 +478,58 @@ pub fn headings(markdown: &str) -> Result<Vec<Heading>, String> {
     .map_err(|_| "Could not read document headings.".into())
 }
 
+/// A nested Markdown list of links to the document's headings. The anchors are
+/// the ones the preview and HTML export write, which follow GitHub's rules. A
+/// single first-level heading at the top is the title and is left out; three
+/// levels are listed. Empty when there is nothing to list.
+pub fn table_of_contents(markdown: &str) -> Result<String, String> {
+    if markdown.len() > 4 * 1024 * 1024 {
+        return Err("Table of Contents supports documents up to 4 MiB.".into());
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let arena = Arena::new();
+        let root = parse_document(&arena, markdown, &comrak_options(Target::Export));
+        // Every heading takes its anchor in order, as in the HTML, so repeated
+        // titles get the same numbered anchors there and here.
+        let mut anchors = comrak::Anchorizer::new();
+        let headings: Vec<(u8, String, String)> = root
+            .descendants()
+            .filter_map(|node| match &node.data().value {
+                NodeValue::Heading(h) => {
+                    let text = node.collect_text();
+                    let anchor = anchors.anchorize(&text);
+                    Some((h.level, text, anchor))
+                }
+                _ => None,
+            })
+            .collect();
+        let titled = headings.first().is_some_and(|(level, ..)| *level == 1)
+            && headings.iter().filter(|(level, ..)| *level == 1).count() == 1;
+        let listed = &headings[usize::from(titled)..];
+        let Some(top) = listed.iter().map(|(level, ..)| *level).min() else {
+            return String::new();
+        };
+        let mut lines = Vec::new();
+        for (level, text, anchor) in listed {
+            let text = text.trim();
+            if *level > top + 2 || text.is_empty() {
+                continue;
+            }
+            let mut label = String::new();
+            for ch in text.chars() {
+                if matches!(ch, '\\' | '[' | ']' | '*' | '_' | '`' | '<' | '>') {
+                    label.push('\\');
+                }
+                label.push(ch);
+            }
+            let indent = "  ".repeat(usize::from(level - top));
+            lines.push(format!("{indent}- [{label}](#{anchor})"));
+        }
+        lines.join("\n")
+    }))
+    .map_err(|_| "Could not read document headings.".into())
+}
+
 /// Check Markdown links and image descriptions on request. Remote addresses and
 /// fragments are outside the scope of this local check.
 pub fn check_document(markdown: &str, source: Option<&Path>) -> Result<String, String> {
@@ -856,6 +908,35 @@ mod tests {
 
     fn preview(md: &str) -> String {
         Renderer::new().render(md, Target::Preview)
+    }
+
+    #[test]
+    fn a_table_of_contents_links_to_the_anchors_of_the_export() {
+        let md = "# Field notes\n\n## Tide & weather\n\n### Low *water*\n\n##### Too deep\n\n## Tide & weather\n\n```\n## Not a heading\n```\n\n## `[draft]` notes\n";
+        let toc = table_of_contents(md).unwrap();
+        assert_eq!(
+            toc,
+            "- [Tide & weather](#tide--weather)\n  - [Low water](#low-water)\n- [Tide & weather](#tide--weather-1)\n- [\\[draft\\] notes](#draft-notes)"
+        );
+        let html = Renderer::new().render(md, Target::Export);
+        for anchor in [
+            "tide--weather",
+            "low-water",
+            "tide--weather-1",
+            "draft-notes",
+        ] {
+            assert!(
+                html.contains(&format!("id=\"{anchor}\"")),
+                "{anchor} in {html}"
+            );
+        }
+        // Several first-level headings are all listed; no headings, no list.
+        assert_eq!(
+            table_of_contents("# One\n\n# Two\n").unwrap(),
+            "- [One](#one)\n- [Two](#two)"
+        );
+        assert_eq!(table_of_contents("Just text.\n").unwrap(), "");
+        assert_eq!(table_of_contents("# Only a title\n").unwrap(), "");
     }
     fn export(md: &str) -> String {
         Renderer::new().render(md, Target::Export)

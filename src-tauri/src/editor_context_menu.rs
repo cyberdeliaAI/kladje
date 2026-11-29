@@ -50,7 +50,11 @@ const INSERT_ITEMS: &[&[(&str, &str)]] = &[
         ("math_block", "Math Block"),
         ("table", "Insert Table"),
     ],
-    &[("rule", "Horizontal Rule"), ("footnote", "Footnote")],
+    &[
+        ("rule", "Horizontal Rule"),
+        ("footnote", "Footnote"),
+        ("toc", "Table of Contents"),
+    ],
 ];
 
 const TABLE_ITEMS: &[&[(&str, &str)]] = &[

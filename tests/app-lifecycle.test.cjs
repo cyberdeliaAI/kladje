@@ -1041,6 +1041,26 @@ test("Windows offers Markdown commands without cancelling the webview's context 
   assert.deepEqual(executed, ["selection", 2, "moveDown"]);
 });
 
+test("Table of Contents lists the headings, updates an existing list and needs headings", async () => {
+  const a = await app();
+  let list = "- [Tides](#tides)", result = "inserted";
+  const written = [];
+  a.api.table_of_contents = () => list;
+  a.view.tableOfContents = text => { written.push(text); return result; };
+  await a.menu("toc");
+  assert.deepEqual(written, ["- [Tides](#tides)"]);
+  result = "updated";
+  await a.menu("toc");
+  assert.equal(a.get("notice").textContent, "Table of contents updated.");
+  result = "current";
+  await a.menu("toc");
+  assert.equal(a.get("notice").textContent, "The table of contents is up to date.");
+  list = "";
+  await a.menu("toc");
+  assert.equal(a.get("notice").textContent, "Add headings to build a table of contents.");
+  assert.equal(written.length, 3);
+});
+
 test("the formatting bar runs menu actions, opens its menus and can be hidden", async () => {
   const a = await app();
   const bar = a.get("format-bar"), menu = a.get("format-menu");
