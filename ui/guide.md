@@ -127,6 +127,8 @@ Hidden until opened.
 
 Choose **File → Quick Open** (⌘⇧O on macOS, Ctrl+Shift+O elsewhere) to find open and recent documents by name or folder path. Select a result with the arrow keys or a click to see a formatted preview of the start of the saved document. Press Enter or double-click to open it. An open document is brought forward with its edits.
 
+Choose **View → Command Palette** (⇧⌘P on macOS, Ctrl+Shift+P elsewhere) to run any menu command by typing part of its name or menu, such as `table row` or `focus`. Each command shows its shortcut, and switches such as Focus Mode show when they are on.
+
 Press **⌘⇧J** on macOS (Ctrl+Shift+J elsewhere) to search headings. Type part of a heading, press the down arrow to select a match, and press Enter to jump. Escape returns to the document.
 
 Use **View** or **Settings** to toggle line numbers, wrapping or a narrower writing width. The footer counts Unicode code points and word-like segments of Markdown source. A document above 262,144 UTF-16 code units shows its line count first and its totals once a background count finishes. **Format → Table → Add Row Below** adds an empty row with the same number of columns.
