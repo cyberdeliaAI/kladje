@@ -17,7 +17,7 @@ Use **Format → Insert Local Image** or drop a PNG, JPEG, GIF or WebP. Save an 
 
 To change the size of an image, right-click it in the source or place the cursor on it and choose **Format → Image Size**. A percentage writes an HTML `<img>` with a `width`, so the height follows. **Original Size** turns a plain `<img>` back into Markdown.
 
-HTTPS images require permission in **View → Remote Images for This Document**. An unavailable image shows its description. Standalone HTML embeds supported local images so the exported file can move. PDF uses the current rendered document, including when only the editor is visible. In **Settings → Preview**, choose dark colors for HTML and PDF independently of the editor. On macOS you can also include page numbers, the document title and the print date.
+HTTPS images require permission in **View → Remote Images for This Document**. An unavailable image shows its description. Standalone HTML embeds supported local images so the exported file can move. **File → Export → Word Document…** writes a .docx with Word's own styles for headings, quotes, lists and tasks, code, tables and footnotes, so the document keeps working in Word and similar programs. Local PNG, JPEG and GIF pictures and drawn diagrams are embedded; formulas come out as their LaTeX text. PDF uses the current rendered document, including when only the editor is visible. In **Settings → Preview**, choose dark colors for HTML and PDF independently of the editor. **Settings → Preview → Style sheet** adds a CSS file of your own to the preview, PDF and HTML export. Its rules apply to the document only; `body` means the document, and rules written for `.markdown-body` keep working. Kladje reads the file again when you return to the window. Fonts and images in it must be `data:` URLs, because nothing in the sheet may load from elsewhere. On macOS you can also include page numbers, the document title and the print date.
 
 **View → Check Document** lists missing local files and images without a description by line number. Save the document to check relative paths. The check stays inside its folder and skips web addresses.
 
@@ -126,6 +126,8 @@ Hidden until opened.
 **File → Open Recent** remembers ten documents on this device. Choose **Clear Recent Documents** to forget their paths and saved places. If a file moved, choose **Locate…** when you reopen it. An unchanged document restores its last saved editing position.
 
 Choose **File → Quick Open** (⌘⇧O on macOS, Ctrl+Shift+O elsewhere) to find open and recent documents by name or folder path. Select a result with the arrow keys or a click to see a formatted preview of the start of the saved document. Press Enter or double-click to open it. An open document is brought forward with its edits.
+
+Choose **View → Command Palette** (⇧⌘P on macOS, Ctrl+Shift+P elsewhere) to run any menu command by typing part of its name or menu, such as `table row` or `focus`. Each command shows its shortcut, and switches such as Focus Mode show when they are on.
 
 Press **⌘⇧J** on macOS (Ctrl+Shift+J elsewhere) to search headings. Type part of a heading, press the down arrow to select a match, and press Enter to jump. Escape returns to the document.
 

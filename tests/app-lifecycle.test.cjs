@@ -661,6 +661,34 @@ test("Version History explains an unsaved document and an empty history", async 
   assert.equal(a.get("versions").open, undefined);
 });
 
+test("Word export asks before replacing a file and reports pictures it left out", async () => {
+  const a = await app();
+  a.edit("# Notes\n\n![Far](https://example.com/a.png)");
+  a.dialog.save = () => "/notes/a.docx";
+  a.api.diagram_sources = () => [];
+  let existing = null, asked = 0;
+  a.api.file_version = () => existing;
+  a.dialog.ask = () => { asked++; return false; };
+  a.api.export_docx = ({request}) => {
+    assert.equal(request.path, "/notes/a.docx");
+    assert.match(request.markdown, /# Notes/);
+    assert.equal(request.diagrams.length, 0);
+    return {confirmed: true, warning: "1 picture(s) could not be included."};
+  };
+  const shown = [];
+  a.dialog.message = message => { shown.push(message); return "Ok"; };
+  await a.menu("export_docx");
+  assert.ok(a.calls.some(([cmd]) => cmd === "export_docx"));
+  assert.match(shown[0], /1 picture/);
+  assert.match(a.get("notice").textContent, /Exported a\.docx/);
+  // An existing file is only replaced after asking.
+  existing = {target: "/notes/a.docx", digest: "x"};
+  const before = a.calls.filter(([cmd]) => cmd === "export_docx").length;
+  await a.menu("export_docx");
+  assert.equal(asked, 1);
+  assert.equal(a.calls.filter(([cmd]) => cmd === "export_docx").length, before);
+});
+
 test("recent documents deduplicate, cap at ten, and clear paths and saved positions", async () => {
   const a = await app({"kladje.recent": JSON.stringify(["/notes/old.md", "/notes/old.md", null])});
   a.api.read_file = ({path}) => ({...a.disk, path, content:path});
@@ -1105,6 +1133,47 @@ test("Windows offers Markdown commands without cancelling the webview's context 
   assert.deepEqual(executed, ["selection", 2, "moveDown", "image_size_50"]);
 });
 
+test("the command palette lists menu commands, finds them by name or menu and runs one", async () => {
+  const commands = [
+    {id: "bold", title: "Bold", path: ["Format"], shortcut: "CmdOrCtrl+B", checked: null},
+    {id: "table_delete_row", title: "Delete Row", path: ["Format", "Table"], shortcut: null, checked: null},
+    {id: "table", title: "Insert Table", path: ["Format", "Table"], shortcut: "CmdOrCtrl+Alt+T", checked: null},
+    {id: "focus_mode", title: "Focus Mode", path: ["View"], shortcut: "CmdOrCtrl+Alt+P", checked: true},
+  ];
+  const a = await app();
+  a.api.menu_commands = () => commands;
+  let bold = 0;
+  a.view.toggleWrap = marker => { if (marker === "**") bold++; };
+  await a.menu("command_palette");
+  const palette = a.get("command-palette"), results = a.get("command-palette-results"), filter = a.get("command-palette-filter");
+  const shown = () => results.children.map(option => option.dataset.command);
+  const search = text => { filter.value = text; filter.handlers.input(); return shown(); };
+  assert.equal(palette.open, true);
+  assert.deepEqual(shown(), ["bold", "table_delete_row", "table", "focus_mode"]);
+  // A command named like the search comes before one found through its menu.
+  assert.deepEqual(search("table"), ["table", "table_delete_row"]);
+  assert.deepEqual(search("format row"), ["table_delete_row"]);
+  assert.deepEqual(search("zzz"), []);
+  assert.equal(results.hidden, true);
+  assert.equal(a.get("command-palette-status").textContent, "No matching commands.");
+  search("bold");
+  a.get("command-palette-form").handlers.submit({preventDefault() {}});
+  await new Promise(setImmediate);
+  assert.equal(palette.open, false);
+  assert.equal(bold, 1);
+});
+
+test("palette shortcuts read like the menu on each platform", async () => {
+  const accelerators = ["CmdOrCtrl+B", "CmdOrCtrl+Alt+P", "CmdOrCtrl+Comma", "CmdOrCtrl+Shift+.", "CmdOrCtrl+="];
+  for (const [platform, expected] of [["MacIntel", ["⌘B", "⌥⌘P", "⌘,", "⇧⌘.", "⌘="]],
+    ["Win32", ["Ctrl+B", "Ctrl+Alt+P", "Ctrl+,", "Ctrl+Shift+.", "Ctrl+="]]]) {
+    const a = await app({}, undefined, undefined, platform);
+    a.api.menu_commands = () => accelerators.map((shortcut, i) => ({id: "c" + i, title: "Command " + i, path: [], shortcut, checked: null}));
+    await a.menu("command_palette");
+    assert.deepEqual(a.get("command-palette-results").children.map(option => option.dataset.shortcut), expected, platform);
+  }
+});
+
 test("Table of Contents lists the headings, updates an existing list and needs headings", async () => {
   const a = await app();
   let list = "- [Tides](#tides)", result = "inserted";
@@ -1221,6 +1290,38 @@ test("the Updates section shows each state and offers its one action", async () 
   // An update found in the background is announced in the window.
   a.events["update-found"]({payload: "0.2.0"});
   assert.match(a.get("notice").textContent, /^Kladje 0\.2\.0 is available\. Choose Check for Updates…/);
+});
+
+test("a chosen style sheet styles the preview, is read again on focus and can be removed", async () => {
+  let sheet = "#preview h1 { color: teal }", fails = null;
+  const a = await app({}, ({api, dialog}) => {
+    api.custom_style = ({path}) => { if (fails) throw fails; return path ? sheet : ""; };
+    dialog.open = () => "/themes/harbour.css";
+  });
+  const style = a.get("custom-style");
+  assert.equal(style.textContent, "");
+  await a.get("style-choose").handlers.click();
+  await new Promise(setImmediate);
+  assert.equal(JSON.stringify(a.settings().customStyle), "\"/themes/harbour.css\"");
+  assert.equal(style.textContent, "#preview h1 { color: teal }");
+  assert.equal(a.get("style-remove").hidden, false);
+  assert.match(a.get("style-note").textContent, /^Using harbour\.css\./);
+  // Returning to the window reads the file again; a sheet that fails keeps the last good one.
+  sheet = "#preview h1 { color: navy }";
+  await a.events.focus();
+  await new Promise(setImmediate);
+  assert.equal(style.textContent, "#preview h1 { color: navy }");
+  fails = "The style sheet is no longer there.";
+  await a.events.focus();
+  await new Promise(setImmediate);
+  assert.equal(style.textContent, "#preview h1 { color: navy }");
+  assert.equal(a.get("style-note").textContent, "harbour.css: The style sheet is no longer there.");
+  fails = null;
+  await a.get("style-remove").handlers.click();
+  await new Promise(setImmediate);
+  assert.equal(style.textContent, "");
+  assert.equal(a.get("style-remove").hidden, true);
+  assert.equal(JSON.stringify(a.settings().customStyle), "\"\"");
 });
 
 test("the settings window switches sections and mirrors the View menu", async () => {

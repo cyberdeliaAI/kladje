@@ -344,6 +344,7 @@ fn file_version(path: String) -> Result<Option<storage::Version>, String> {
 #[tauri::command(async)]
 fn export_html(
     state: State<'_, AppState>,
+    preferences: State<'_, Mutex<preferences::Store>>,
     path: String,
     markdown: String,
     title: String,
@@ -362,8 +363,100 @@ fn export_html(
         export::ExportOptions {
             line_breaks: line_breaks.unwrap_or(false),
             dark: dark.unwrap_or(false),
+            style: export_style(&preferences)?,
         },
     )
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WordExport {
+    path: String,
+    markdown: String,
+    title: String,
+    source: Option<String>,
+    expected: Option<storage::Version>,
+    line_breaks: Option<bool>,
+    #[serde(default)]
+    diagrams: Vec<WordDiagram>,
+}
+
+/// A diagram as the window drew it, as a PNG data URL.
+#[derive(serde::Deserialize)]
+struct WordDiagram {
+    source: String,
+    png: String,
+    width: u32,
+    height: u32,
+}
+
+fn data_url(url: &str, mime: &str, limit: usize) -> Option<Vec<u8>> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let encoded = url.strip_prefix(&format!("data:{mime};base64,"))?;
+    if encoded.len() > limit.div_ceil(3) * 4 {
+        return None;
+    }
+    STANDARD.decode(encoded).ok().filter(|b| b.len() <= limit)
+}
+
+#[tauri::command(async)]
+fn export_docx(request: WordExport) -> Result<storage::Written, String> {
+    let sized = |n: u32| (1..=20_000).contains(&n);
+    let diagrams: Vec<kladje::docx::Diagram> = request
+        .diagrams
+        .into_iter()
+        .take(64)
+        .filter_map(|d| {
+            let png = data_url(&d.png, "image/png", 8 * 1024 * 1024)
+                .filter(|png| png.starts_with(b"\x89PNG\r\n\x1a\n"))?;
+            (sized(d.width) && sized(d.height)).then_some(kladje::docx::Diagram {
+                source: d.source,
+                png,
+                width: d.width,
+                height: d.height,
+            })
+        })
+        .collect();
+    let options = kladje::docx::Options {
+        title: &request.title,
+        source: request.source.as_deref().map(Path::new),
+        line_breaks: request.line_breaks.unwrap_or(false),
+        diagrams: &diagrams,
+    };
+    kladje::docx::export(
+        Path::new(&request.path),
+        &request.markdown,
+        &options,
+        request.expected.as_ref(),
+    )
+}
+
+/// The style sheet chosen in Settings, scoped for an exported document. A sheet
+/// that cannot be read stops the export, so a file is never quietly unstyled.
+fn export_style(preferences: &Mutex<preferences::Store>) -> Result<Option<String>, String> {
+    let path = preferences
+        .lock()
+        .map_err(|e| e.to_string())?
+        .loaded()
+        .and_then(|values| values.get("customStyle")?.as_str().map(str::to_owned))
+        .filter(|path| !path.is_empty());
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    let css = kladje::style::read(Path::new(&path)).map_err(|e| {
+        format!("{e} Choose the style sheet again in Settings → Preview, or remove it.")
+    })?;
+    Ok(Some(kladje::style::scoped(
+        &css,
+        kladje::style::EXPORT_ROOT,
+    )))
+}
+
+/// The style sheet at `path`, scoped to the preview.
+#[tauri::command(async)]
+fn custom_style(path: String) -> Result<String, String> {
+    let css = kladje::style::read(Path::new(&path))?;
+    Ok(kladje::style::scoped(&css, kladje::style::PREVIEW_ROOT))
 }
 
 type Windows<'a> = State<'a, Mutex<Documents>>;
@@ -990,8 +1083,85 @@ fn store_diagrams(
     state.renderer.store_diagrams(diagrams)
 }
 
+/// Menu shortcuts by item id. Tauri cannot read an accelerator back from an
+/// item, so the menu records them while it is built.
+struct MenuShortcuts(std::collections::HashMap<String, String>);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MenuCommand {
+    id: String,
+    title: String,
+    /// The submenus that lead to the item, such as ["Format", "Table"].
+    path: Vec<String>,
+    shortcut: Option<String>,
+    checked: Option<bool>,
+}
+
+fn collect_commands(
+    items: Vec<tauri::menu::MenuItemKind<tauri::Wry>>,
+    path: &mut Vec<String>,
+    shortcuts: &MenuShortcuts,
+    out: &mut Vec<MenuCommand>,
+) -> tauri::Result<()> {
+    use tauri::menu::MenuItemKind;
+    for item in items {
+        let (id, title, checked) = match item {
+            MenuItemKind::Submenu(submenu) => {
+                path.push(submenu.text()?);
+                collect_commands(submenu.items()?, path, shortcuts, out)?;
+                path.pop();
+                continue;
+            }
+            MenuItemKind::MenuItem(item) => (item.id().0.clone(), item.text()?, None),
+            MenuItemKind::Check(item) => {
+                (item.id().0.clone(), item.text()?, Some(item.is_checked()?))
+            }
+            // System items (Copy, Hide, Minimize…) and icons run natively.
+            _ => continue,
+        };
+        // Recent documents belong to Quick Open; the palette does not list itself.
+        if id.starts_with("recent:") || id == "command_palette" {
+            continue;
+        }
+        out.push(MenuCommand {
+            shortcut: shortcuts.0.get(&id).cloned(),
+            id,
+            title,
+            path: path.clone(),
+            checked,
+        });
+    }
+    Ok(())
+}
+
+/// Every command of the menu bar, in menu order, for the command palette.
+#[tauri::command]
+fn menu_commands(
+    app: AppHandle,
+    shortcuts: State<'_, MenuShortcuts>,
+) -> Result<Vec<MenuCommand>, String> {
+    let menu = app.menu().ok_or("The menu is not ready yet.")?;
+    let mut commands = Vec::new();
+    collect_commands(
+        menu.items().map_err(|e| e.to_string())?,
+        &mut Vec::new(),
+        &shortcuts,
+        &mut commands,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(commands)
+}
+
 fn build_menu(app: &AppHandle) -> tauri::Result<()> {
+    let shortcuts = std::cell::RefCell::new(std::collections::HashMap::new());
+    let remember = |id: &str, accelerator: Option<&str>| {
+        if let Some(a) = accelerator {
+            shortcuts.borrow_mut().insert(id.to_owned(), a.to_owned());
+        }
+    };
     let item = |id: &str, text: &str, accelerator: Option<&str>| {
+        remember(id, accelerator);
         let mut builder = MenuItemBuilder::with_id(id, text);
         if let Some(a) = accelerator {
             builder = builder.accelerator(a);
@@ -1001,6 +1171,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
 
     let export = SubmenuBuilder::new(app, "Export")
         .item(&item("export_html", "HTML…", Some("CmdOrCtrl+Shift+E"))?)
+        .item(&item("export_docx", "Word Document…", None)?)
         .item(&item("export_pdf", "PDF / Print…", Some("CmdOrCtrl+P"))?)
         .build()?;
 
@@ -1178,6 +1349,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
     }
     let mut checks = Vec::new();
     let mut check = |id: &str, label: &str, accelerator: Option<&str>| -> tauri::Result<_> {
+        remember(id, accelerator);
         let item = CheckMenuItem::with_id(app, id, label, true, false, accelerator)?;
         checks.push(item.clone());
         Ok(item)
@@ -1189,6 +1361,12 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
         .build()?;
 
     let view = SubmenuBuilder::new(app, "View")
+        .item(&item(
+            "command_palette",
+            "Command Palette…",
+            Some("CmdOrCtrl+Shift+P"),
+        )?)
+        .separator()
         .item(&check(
             "view_editor",
             "Editor Only",
@@ -1288,6 +1466,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
     };
     let menu = menu.item(&help.build()?);
     app.set_menu(menu.build()?)?;
+    app.manage(MenuShortcuts(shortcuts.take()));
     #[cfg(target_os = "macos")]
     app.run_on_main_thread(|| {
         use objc2::{sel, MainThreadMarker};
@@ -1408,6 +1587,7 @@ fn main() {
             take_pending_open,
             update_history,
             set_menu_checks,
+            menu_commands,
             sync_document_icon,
             read_preferences,
             set_preference,
@@ -1439,6 +1619,8 @@ fn main() {
             begin_close,
             cancel_close,
             export_html,
+            export_docx,
+            custom_style,
             insert_image,
             paste_image,
             clipboard_markdown,

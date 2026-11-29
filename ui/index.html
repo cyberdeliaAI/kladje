@@ -11,6 +11,7 @@
   <!-- Syntax colours come from the Rust side: one sheet for the screen theme, a light one for print. -->
   <style id="syntax-screen" media="screen"></style>
   <style id="syntax-print" media="print"></style>
+  <style id="custom-style"></style>
 </head>
 <body>
   <div id="app" data-view="split" data-pointer-focus="true" data-empty="true">
@@ -89,6 +90,20 @@
       <div class="dialog-actions">
         <button type="button" id="quick-open-cancel">Cancel</button>
         <button type="submit" id="quick-open-go" disabled>Open</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="command-palette" aria-labelledby="command-palette-title">
+    <form id="command-palette-form">
+      <h2 id="command-palette-title">Command Palette</h2>
+      <input id="command-palette-filter" type="search" role="combobox" aria-label="Search commands"
+        aria-autocomplete="list" aria-controls="command-palette-results" aria-expanded="false"
+        placeholder="Search commands" autocomplete="off" spellcheck="false" autofocus>
+      <div id="command-palette-results" role="listbox" aria-label="Commands" hidden></div>
+      <p id="command-palette-status" role="status"></p>
+      <div class="dialog-actions">
+        <button type="button" id="command-palette-cancel">Cancel</button>
+        <button type="submit" id="command-palette-go" disabled>Run</button>
       </div>
     </form>
   </dialog>
@@ -184,6 +199,16 @@
           <div class="setting-options" role="group" aria-labelledby="label-export">
             <label><input type="checkbox" id="darkExport"> Use dark colors for HTML and PDF</label>
             <label id="page-numbers-option"><input type="checkbox" id="pageNumbers"> Include page numbers, title and date on macOS</label>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label" id="label-style">Style sheet</span>
+          <div class="setting-options" role="group" aria-labelledby="label-style">
+            <div class="setting-inline">
+              <button type="button" id="style-choose">Choose…</button>
+              <button type="button" id="style-remove" hidden>Remove</button>
+            </div>
+            <p class="setting-note style-note" id="style-note">Your own CSS for the preview, PDF and HTML export.</p>
           </div>
         </div>
         <div class="setting-row">

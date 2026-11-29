@@ -1,6 +1,7 @@
 //! Kladje's core: Markdown rendering, file handling, import and export.
 //! Kept free of any GUI code so it can be tested (and reused) on its own.
 
+pub mod docx;
 pub mod export;
 pub mod fileio;
 pub mod history;
@@ -9,6 +10,7 @@ pub mod markdown;
 pub mod preferences;
 pub mod recovery;
 pub mod storage;
+pub mod style;
 pub mod updates;
 pub mod versions;
 

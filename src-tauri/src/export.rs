@@ -198,13 +198,15 @@ fn embed_diagrams(renderer: &Renderer, mut body: String, dark: bool) -> String {
 pub struct ExportOptions {
     pub line_breaks: bool,
     pub dark: bool,
+    /// The user's style sheet, already scoped by `style::scoped`.
+    pub style: Option<String>,
 }
 
 impl From<bool> for ExportOptions {
     fn from(line_breaks: bool) -> Self {
         Self {
             line_breaks,
-            dark: false,
+            ..Self::default()
         }
     }
 }
@@ -217,7 +219,11 @@ pub fn standalone_html(
     source: Option<&std::path::Path>,
     options: impl Into<ExportOptions>,
 ) -> Result<(String, usize), String> {
-    let ExportOptions { line_breaks, dark } = options.into();
+    let ExportOptions {
+        line_breaks,
+        dark,
+        style,
+    } = options.into();
     let rendered =
         renderer.render_with_breaks(markdown, Target::Export, source, false, line_breaks)?;
     let title = rendered.title.as_deref().unwrap_or(fallback_title);
@@ -227,18 +233,19 @@ pub fn standalone_html(
     let html = format!(
         "<!DOCTYPE html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">\n\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">\n\
          <meta name=\"generator\" content=\"Kladje\">\n<title>{title}</title>\n<style>\n\
          html {{ background: {background}; color-scheme: {theme}; }}\n\
          body {{ margin: 0; }}\n\
          .markdown-body {{ max-width: 46rem; margin: 0 auto; padding: 2.5rem 1.5rem 4rem; }}\n\
-         {DOCUMENT_CSS}\n{palette}\n{MATH_CSS}\n{syntax}\n</style>\n</head>\n<body>\n\
+         {DOCUMENT_CSS}\n{palette}\n{MATH_CSS}\n{syntax}\n{style}</style>\n</head>\n<body>\n\
          <article class=\"markdown-body\">\n{body}</article>\n</body>\n</html>\n",
         title = escaped(title),
         syntax = if dark { &renderer.syntax_css_dark } else { &renderer.syntax_css_light },
         palette = if dark { include_str!("../../ui/dark-document.css") } else { "" },
         background = if dark { "#181b20" } else { "#fff" },
         theme = if dark { "dark" } else { "light" },
+        style = style.as_deref().unwrap_or_default(),
     );
     Ok((html, rendered.omitted))
 }
@@ -270,31 +277,80 @@ pub fn write_html(
     source: Option<&std::path::Path>,
     expected: Option<&crate::storage::Version>,
 ) -> Result<crate::storage::Written, String> {
-    if html.len() as u64 > crate::fileio::MAX_FILE_BYTES {
-        return Err("The exported HTML exceeds the 64 MiB file limit.".into());
+    write_export(path, html.as_bytes(), source, expected, Format::Html)
+}
+
+/// The kinds of file Kladje exports to, each with its own extension.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Html,
+    Word,
+}
+
+impl Format {
+    fn matches(self, path: &std::path::Path) -> bool {
+        let ext = path.extension().unwrap_or_default().to_string_lossy();
+        match self {
+            Self::Html => ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"),
+            Self::Word => ext.eq_ignore_ascii_case("docx"),
+        }
     }
-    let is_html = |p: &std::path::Path| {
-        let ext = p.extension().unwrap_or_default().to_string_lossy();
-        ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm")
-    };
-    if !is_html(path) {
-        return Err("Choose an HTML output file.".into());
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Html => "an HTML",
+            Self::Word => "a Word",
+        }
+    }
+}
+
+/// Writes an export without ever replacing the open document, a file of
+/// another kind or a version that changed since `expected` was read.
+pub fn write_export(
+    path: &std::path::Path,
+    bytes: &[u8],
+    source: Option<&std::path::Path>,
+    expected: Option<&crate::storage::Version>,
+    format: Format,
+) -> Result<crate::storage::Written, String> {
+    let name = format.name();
+    if bytes.len() as u64 > crate::fileio::MAX_FILE_BYTES {
+        return Err("The export exceeds the 64 MiB file limit.".into());
+    }
+    if !format.matches(path) {
+        return Err(format!("Choose {name} output file."));
     }
     if let Ok(output) = path.canonicalize() {
         if source.and_then(|p| p.canonicalize().ok()).as_ref() == Some(&output) {
             return Err("Choose a different file. This destination is the open document.".into());
         }
-        if !is_html(&output) {
-            return Err(
-                "The destination points to a different file format. Choose an HTML output file."
-                    .into(),
-            );
+        if !format.matches(&output) {
+            return Err(format!(
+                "The destination points to a different file format. Choose {name} output file."
+            ));
         }
-        crate::fileio::read_text(path)?;
+        match format {
+            Format::Html => {
+                crate::fileio::read_text(path)?;
+            }
+            Format::Word => {
+                // A Word file is a zip archive; anything else is not replaced.
+                let mut head = [0u8; 4];
+                let zip = std::fs::File::open(path)
+                    .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head))
+                    .is_ok_and(|_| head == *b"PK\x03\x04");
+                if !zip {
+                    return Err(
+                        "The file at this destination is not a Word document. Choose another name."
+                            .into(),
+                    );
+                }
+            }
+        }
     }
-    match crate::storage::replace(path, html.as_bytes(), expected) {
+    match crate::storage::replace(path, bytes, expected) {
         Err(e) if e == crate::storage::COPY_REQUIRED => {
-            let mut result = crate::storage::protected_copy(path, html.as_bytes())?;
+            let mut result = crate::storage::protected_copy(path, bytes)?;
             if result.confirmed {
                 result.warning = Some(format!(
                     "This volume required a separate export. Saved to {}.",
@@ -310,6 +366,27 @@ pub fn write_html(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_style_sheet_follows_the_document_css_in_the_export() {
+        let renderer = Renderer::new();
+        let style = crate::style::scoped("body { color: teal }", crate::style::EXPORT_ROOT);
+        let (html, _) = standalone_html(
+            &renderer,
+            "# Title",
+            "title",
+            None,
+            ExportOptions {
+                style: Some(style),
+                ..ExportOptions::default()
+            },
+        )
+        .unwrap();
+        let rule = html.find(".markdown-body { color: teal }").unwrap();
+        assert!(rule > html.find("max-width: 46rem").unwrap());
+        assert!(rule < html.find("</style>").unwrap());
+        assert!(html.contains("font-src data:"));
+    }
 
     #[test]
     fn exported_images_survive_a_move_and_report_omissions() {
@@ -431,6 +508,7 @@ mod tests {
                 ExportOptions {
                     line_breaks: false,
                     dark,
+                    style: None,
                 },
             )
             .unwrap()
