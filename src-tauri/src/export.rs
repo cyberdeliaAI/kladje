@@ -277,31 +277,80 @@ pub fn write_html(
     source: Option<&std::path::Path>,
     expected: Option<&crate::storage::Version>,
 ) -> Result<crate::storage::Written, String> {
-    if html.len() as u64 > crate::fileio::MAX_FILE_BYTES {
-        return Err("The exported HTML exceeds the 64 MiB file limit.".into());
+    write_export(path, html.as_bytes(), source, expected, Format::Html)
+}
+
+/// The kinds of file Kladje exports to, each with its own extension.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Html,
+    Word,
+}
+
+impl Format {
+    fn matches(self, path: &std::path::Path) -> bool {
+        let ext = path.extension().unwrap_or_default().to_string_lossy();
+        match self {
+            Self::Html => ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"),
+            Self::Word => ext.eq_ignore_ascii_case("docx"),
+        }
     }
-    let is_html = |p: &std::path::Path| {
-        let ext = p.extension().unwrap_or_default().to_string_lossy();
-        ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm")
-    };
-    if !is_html(path) {
-        return Err("Choose an HTML output file.".into());
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Html => "an HTML",
+            Self::Word => "a Word",
+        }
+    }
+}
+
+/// Writes an export without ever replacing the open document, a file of
+/// another kind or a version that changed since `expected` was read.
+pub fn write_export(
+    path: &std::path::Path,
+    bytes: &[u8],
+    source: Option<&std::path::Path>,
+    expected: Option<&crate::storage::Version>,
+    format: Format,
+) -> Result<crate::storage::Written, String> {
+    let name = format.name();
+    if bytes.len() as u64 > crate::fileio::MAX_FILE_BYTES {
+        return Err("The export exceeds the 64 MiB file limit.".into());
+    }
+    if !format.matches(path) {
+        return Err(format!("Choose {name} output file."));
     }
     if let Ok(output) = path.canonicalize() {
         if source.and_then(|p| p.canonicalize().ok()).as_ref() == Some(&output) {
             return Err("Choose a different file. This destination is the open document.".into());
         }
-        if !is_html(&output) {
-            return Err(
-                "The destination points to a different file format. Choose an HTML output file."
-                    .into(),
-            );
+        if !format.matches(&output) {
+            return Err(format!(
+                "The destination points to a different file format. Choose {name} output file."
+            ));
         }
-        crate::fileio::read_text(path)?;
+        match format {
+            Format::Html => {
+                crate::fileio::read_text(path)?;
+            }
+            Format::Word => {
+                // A Word file is a zip archive; anything else is not replaced.
+                let mut head = [0u8; 4];
+                let zip = std::fs::File::open(path)
+                    .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head))
+                    .is_ok_and(|_| head == *b"PK\x03\x04");
+                if !zip {
+                    return Err(
+                        "The file at this destination is not a Word document. Choose another name."
+                            .into(),
+                    );
+                }
+            }
+        }
     }
-    match crate::storage::replace(path, html.as_bytes(), expected) {
+    match crate::storage::replace(path, bytes, expected) {
         Err(e) if e == crate::storage::COPY_REQUIRED => {
-            let mut result = crate::storage::protected_copy(path, html.as_bytes())?;
+            let mut result = crate::storage::protected_copy(path, bytes)?;
             if result.confirmed {
                 result.warning = Some(format!(
                     "This volume required a separate export. Saved to {}.",

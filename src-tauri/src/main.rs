@@ -324,6 +324,69 @@ fn export_html(
     )
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WordExport {
+    path: String,
+    markdown: String,
+    title: String,
+    source: Option<String>,
+    expected: Option<storage::Version>,
+    line_breaks: Option<bool>,
+    #[serde(default)]
+    diagrams: Vec<WordDiagram>,
+}
+
+/// A diagram as the window drew it, as a PNG data URL.
+#[derive(serde::Deserialize)]
+struct WordDiagram {
+    source: String,
+    png: String,
+    width: u32,
+    height: u32,
+}
+
+fn data_url(url: &str, mime: &str, limit: usize) -> Option<Vec<u8>> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let encoded = url.strip_prefix(&format!("data:{mime};base64,"))?;
+    if encoded.len() > limit.div_ceil(3) * 4 {
+        return None;
+    }
+    STANDARD.decode(encoded).ok().filter(|b| b.len() <= limit)
+}
+
+#[tauri::command(async)]
+fn export_docx(request: WordExport) -> Result<storage::Written, String> {
+    let sized = |n: u32| (1..=20_000).contains(&n);
+    let diagrams: Vec<kladje::docx::Diagram> = request
+        .diagrams
+        .into_iter()
+        .take(64)
+        .filter_map(|d| {
+            let png = data_url(&d.png, "image/png", 8 * 1024 * 1024)
+                .filter(|png| png.starts_with(b"\x89PNG\r\n\x1a\n"))?;
+            (sized(d.width) && sized(d.height)).then_some(kladje::docx::Diagram {
+                source: d.source,
+                png,
+                width: d.width,
+                height: d.height,
+            })
+        })
+        .collect();
+    let options = kladje::docx::Options {
+        title: &request.title,
+        source: request.source.as_deref().map(Path::new),
+        line_breaks: request.line_breaks.unwrap_or(false),
+        diagrams: &diagrams,
+    };
+    kladje::docx::export(
+        Path::new(&request.path),
+        &request.markdown,
+        &options,
+        request.expected.as_ref(),
+    )
+}
+
 /// The style sheet chosen in Settings, scoped for an exported document. A sheet
 /// that cannot be read stops the export, so a file is never quietly unstyled.
 fn export_style(preferences: &Mutex<preferences::Store>) -> Result<Option<String>, String> {
@@ -1064,6 +1127,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
 
     let export = SubmenuBuilder::new(app, "Export")
         .item(&item("export_html", "HTML…", Some("CmdOrCtrl+Shift+E"))?)
+        .item(&item("export_docx", "Word Document…", None)?)
         .item(&item("export_pdf", "PDF / Print…", Some("CmdOrCtrl+P"))?)
         .build()?;
 
@@ -1503,6 +1567,7 @@ fn main() {
             begin_close,
             cancel_close,
             export_html,
+            export_docx,
             custom_style,
             insert_image,
             paste_image,

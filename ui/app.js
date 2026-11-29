@@ -2293,6 +2293,62 @@
     }
   }
 
+  // A diagram for Word: a PNG drawn from its SVG at twice its size, on white.
+  // Word processors draw Mermaid's CSS-styled SVG unreliably, a PNG never.
+  async function rasterizeDiagram(diagram) {
+    const image = new Image();
+    image.src = diagram.src;
+    await image.decode();
+    const scale = Math.min(2, 4096 / Math.max(diagram.width, diagram.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(diagram.width * scale));
+    canvas.height = Math.max(1, Math.round(diagram.height * scale));
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/png");
+  }
+
+  async function exportDocx() {
+    if (busy) return;
+    busy = true;
+    try {
+      const name = `${stem(doc.name) || "Untitled"}.docx`;
+      const path = await T.dialog.save({
+        title: "Export as Word Document",
+        defaultPath: doc.path ? resolvePath(dirname(doc.path), name) : name,
+        filters: [{ name: "Word Document", extensions: ["docx"] }],
+      });
+      if (!path) return;
+      const snapshot = session.snapshot();
+      const lineBreaks = writing.lineBreaks;
+      // Word shows diagrams as pictures. One that cannot be drawn stays as its source.
+      const drawn = [];
+      for (const source of (await invoke("diagram_sources", { markdown: snapshot.content })).slice(0, 64)) {
+        const diagram = await diagrams.image(source, false);
+        if (diagram.error) continue;
+        try {
+          drawn.push({ source, png: await rasterizeDiagram(diagram),
+            width: Math.round(diagram.width), height: Math.round(diagram.height) });
+        } catch (error) { report(error); }
+      }
+      const expected = await invoke("file_version", { path });
+      if (expected && !await T.dialog.ask(`Replace “${basename(path)}” with this Word export?`, {
+        title: "Export Word Document", okLabel: "Replace File", cancelLabel: "Cancel",
+      })) return;
+      const result = await invoke("export_docx", { request: {
+        path, markdown: snapshot.content, title: stem(doc.name), source: doc.path, expected, lineBreaks, diagrams: drawn,
+      } });
+      if (result.warning) await showError(result.warning);
+      if (result.confirmed) notify(`Exported ${basename(path)}`);
+    } catch (error) {
+      await showError(error);
+    } finally {
+      busy = false;
+    }
+  }
+
   const PREPARING_PRINT = "Preparing the document for printing…";
   const PRINT_OVERTAKEN = "Document changed while preparing print. Print again to use the latest text.";
   const donePreparing = () => { if (els.notice.textContent === PREPARING_PRINT) els.notice.classList.remove("visible"); };
@@ -2857,6 +2913,7 @@
     save_as: () => queuedSave(true),
     import: () => runFileAction(chooseAndImport),
     export_html: () => runFileAction(exportHtml),
+    export_docx: () => runFileAction(exportDocx),
     export_pdf: () => runFileAction(printDocument),
     insert_image: () => runFileAction(() => insertImage()),
     remote_images: () => runFileAction(async () => {
