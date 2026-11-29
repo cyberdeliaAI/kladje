@@ -6,7 +6,8 @@
   "build": {
     "frontendDist": "../ui",
     "beforeBuildCommand": "node scripts/build-diagrams.mjs",
-    "beforeDevCommand": "node scripts/build-diagrams.mjs"
+    "beforeDevCommand": "node scripts/build-diagrams.mjs",
+    "beforeBundleCommand": "node scripts/build-quicklook.mjs"
   },
   "app": {
     "withGlobalTauri": true,
@@ -51,7 +52,10 @@
       "../ui/vendor/THIRD-PARTY-NOTICES.txt": "licenses/THIRD-PARTY-NOTICES-FRONTEND.txt",
       "../ui/vendor/THIRD-PARTY-NOTICES-DIAGRAMS.txt": "licenses/THIRD-PARTY-NOTICES-DIAGRAMS.txt"
     },
-    "macOS": { "signingIdentity": "-" },
+    "macOS": {
+      "signingIdentity": "-",
+      "files": { "PlugIns/KladjeQuickLook.appex": "target/quicklook/KladjeQuickLook.appex" }
+    },
     "shortDescription": "A light, fast Markdown editor",
     "icon": [
       "icons/32x32.png",

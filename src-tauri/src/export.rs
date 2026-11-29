@@ -243,6 +243,41 @@ pub fn standalone_html(
     Ok((html, rendered.omitted))
 }
 
+/// A Quick Look preview of the Markdown file at `path`: the look of the HTML
+/// export in light and dark. Diagrams stay as their source, because they are
+/// drawn by the window, and pictures appear where Quick Look lets the preview
+/// read them.
+pub fn quick_look_html(path: &std::path::Path) -> Result<String, String> {
+    let text = crate::fileio::read_text(path)?.text;
+    let renderer = Renderer::new();
+    // Kladje shows a single Return as a line break unless that is turned off.
+    let rendered = renderer.render_with_breaks(&text, Target::Export, Some(path), false, true)?;
+    let fallback = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let title = rendered.title.as_deref().unwrap_or(&fallback);
+    let lang = rendered.language.as_deref().unwrap_or("en");
+    Ok(format!(
+        "<!DOCTYPE html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">\n\
+         <title>{title}</title>\n<style>\n\
+         :root {{ color-scheme: light dark; }}\n\
+         html {{ background: #fff; }}\n\
+         body {{ margin: 0; }}\n\
+         .markdown-body {{ max-width: 46rem; margin: 0 auto; padding: 2rem 1.5rem 3rem; }}\n\
+         {DOCUMENT_CSS}\n{MATH_CSS}\n\
+         @media (prefers-color-scheme: light) {{\n{light}\n}}\n\
+         @media (prefers-color-scheme: dark) {{\nhtml {{ background: #181b20; }}\n{dark_palette}\n{dark}\n}}\n\
+         </style>\n</head>\n<body>\n<article class=\"markdown-body\">\n{body}</article>\n</body>\n</html>\n",
+        title = escaped(title),
+        light = renderer.syntax_css_light,
+        dark = renderer.syntax_css_dark,
+        dark_palette = include_str!("../../ui/dark-document.css"),
+        body = rendered.html,
+    ))
+}
+
 pub fn export_document(
     renderer: &Renderer,
     path: &std::path::Path,

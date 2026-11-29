@@ -6,6 +6,10 @@ edition = "2021"
 rust-version = "1.90"
 license = "MIT"
 
+[features]
+# Builds the C entry point that Kladje's Quick Look extension links against.
+quicklook = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

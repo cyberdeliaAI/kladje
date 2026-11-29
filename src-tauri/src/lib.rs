@@ -7,6 +7,8 @@ pub mod history;
 pub mod import;
 pub mod markdown;
 pub mod preferences;
+#[cfg(feature = "quicklook")]
+pub mod quicklook;
 pub mod recovery;
 pub mod storage;
 pub mod updates;

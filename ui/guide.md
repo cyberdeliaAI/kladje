@@ -123,6 +123,8 @@ Hidden until opened.
 
 **File → Open Recent** remembers ten documents on this device. Choose **Clear Recent Documents** to forget their paths and saved places. If a file moved, choose **Locate…** when you reopen it. An unchanged document restores its last saved editing position.
 
+On macOS 13 or later, select a Markdown file in Finder and press Space to see it as Kladje renders it, in light or dark. Diagrams show their source there, and pictures appear when Quick Look lets the preview read them.
+
 Choose **File → Quick Open** (⌘⇧O on macOS, Ctrl+Shift+O elsewhere) to find open and recent documents by name or folder path. Select a result with the arrow keys or a click to see a formatted preview of the start of the saved document. Press Enter or double-click to open it. An open document is brought forward with its edits.
 
 Press **⌘⇧J** on macOS (Ctrl+Shift+J elsewhere) to search headings. Type part of a heading, press the down arrow to select a match, and press Enter to jump. Escape returns to the document.
