@@ -13,7 +13,7 @@ Drag a photo into a field note, tick an item off a checklist, or open yesterday�
 
 ## Your files
 
-Kladje works offline. Save with **⌘S** or turn on automatic saving. If another app changes a file while you have edits of your own, automatic saving pauses so you can compare the two versions. After an unexpected quit, Kladje can offer to restore a recent draft.
+Kladje works offline. Save with **⌘S** or turn on automatic saving. If another app changes a file while you have edits of your own, automatic saving pauses so you can compare the two versions. After an unexpected quit, Kladje can offer to restore a recent draft. In Finder, Quick Look shows a Markdown file the way Kladje renders it (macOS 13 or later).
 
 ## Updates
 
