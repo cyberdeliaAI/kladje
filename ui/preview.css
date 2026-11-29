@@ -81,6 +81,9 @@
   background: var(--md-surface);
 }
 .markdown-body img { max-width: 100%; height: auto; border-radius: 4px; vertical-align: middle; }
+/* An <img> on a line of its own is an HTML block, not part of a paragraph.
+   Give it a paragraph's spacing below; images side by side stay on one line. */
+.markdown-body > img { margin-bottom: 1em; }
 .markdown-body hr { height: 1px; margin: 2em 0; border: 0; background: var(--md-border); }
 
 /* Code */
