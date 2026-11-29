@@ -31,6 +31,21 @@ test("titles, spaces, escapes and quotes survive the round trip", () => {
   assert.equal(resize("<img src='b c.png' alt=x width=40>", "img", "image_size_original"), "![x](<b c.png>)");
 });
 
+test("character references keep their meaning in both directions", () => {
+  const text = "![Caf&eacute; &amp; bar](map.png?a=1&amp;b=2 \"&quot;Old&quot; harbour\")";
+  const half = resize(text, "Caf", "image_size_50");
+  assert.equal(half, "<img src=\"map.png?a=1&amp;b=2\" alt=\"Caf&eacute; &amp; bar\" title=\"&quot;Old&quot; harbour\" width=\"50%\">");
+  assert.equal(resize(half, "img", "image_size_original"), "![Caf&eacute; & bar](map.png?a=1&b=2 \"\\\"Old\\\" harbour\")");
+  // A backslash before & in Markdown means a literal ampersand, so HTML gets &amp;amp;.
+  assert.equal(resize("![Fish \\&amp; chips](f.png)", "Fish", "image_size_25"),
+    "<img src=\"f.png\" alt=\"Fish &amp;amp; chips\" width=\"25%\">");
+  // Resizing HTML keeps its values as written, also quotes inside single quotes.
+  assert.equal(resize("<img src=\"x.png\" alt='Caf&eacute; \"Noir\"' width=\"50%\">", "x.png", "image_size_25"),
+    "<img src=\"x.png\" alt=\"Caf&eacute; &quot;Noir&quot;\" width=\"25%\">");
+  // An &amp; that would form another reference stays written as &amp;.
+  assert.equal(resize("<img src=\"a.png\" alt=\"&amp;copy;\" width=\"50%\">", "a.png", "image_size_original"), "![&amp;copy;](a.png)");
+});
+
 test("HTML images keep other attributes, drop a fixed height and stay HTML", () => {
   const text = "<img class=\"wide\" src=\"photo.png\" height=\"300\" width=\"240\" />";
   assert.equal(resize(text, "photo", "image_size_50"), "<img class=\"wide\" src=\"photo.png\" width=\"50%\" />");

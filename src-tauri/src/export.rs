@@ -369,12 +369,17 @@ pub fn write_export(
                 crate::fileio::read_text(path)?;
             }
             Format::Word => {
-                // A Word file is a zip archive; anything else is not replaced.
-                let mut head = [0u8; 4];
-                let zip = std::fs::File::open(path)
-                    .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head))
-                    .is_ok_and(|_| head == *b"PK\x03\x04");
-                if !zip {
+                // A Word document is a zip archive with these parts. Any other
+                // file is not replaced, also another kind of zip archive.
+                let word = std::fs::File::open(path)
+                    .ok()
+                    .and_then(|file| zip::ZipArchive::new(file).ok())
+                    .is_some_and(|archive| {
+                        ["[Content_Types].xml", "word/document.xml"]
+                            .iter()
+                            .all(|part| archive.index_for_name(part).is_some())
+                    });
+                if !word {
                     return Err(
                         "The file at this destination is not a Word document. Choose another name."
                             .into(),

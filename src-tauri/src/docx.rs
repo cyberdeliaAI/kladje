@@ -1330,6 +1330,26 @@ mod tests {
             .err()
             .unwrap()
             .contains("not a Word document"));
+        // Another kind of zip archive with a .docx name is not replaced either.
+        let archive = dir.path().join("photos.docx");
+        {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+            zip.start_file(
+                "[Content_Types].xml",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+            std::io::Write::write_all(&mut zip, b"<Types/>").unwrap();
+            zip.start_file("photo.jpg", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.finish().unwrap();
+        }
+        let before = std::fs::read(&archive).unwrap();
+        assert!(super::export(&archive, "# x", &options, None)
+            .err()
+            .unwrap()
+            .contains("not a Word document"));
+        assert_eq!(std::fs::read(&archive).unwrap(), before);
         assert!(
             super::export(&dir.path().join("x.html"), "# x", &options, None)
                 .err()
