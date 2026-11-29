@@ -1,0 +1,178 @@
+name: Update Homebrew tap
+
+# Points the `kladje` cask in cyberdeliaAI/homebrew-apps at a published release.
+# Only the version and checksum lines change, so other edits to the cask stay.
+# Publishing needs HOMEBREW_TAP_DEPLOY_KEY: a deploy key with write access to
+# the tap, stored as an Actions secret in this repository.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish to the tap, such as v0.3.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kladje-homebrew-update
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Verify the release disk image
+    if: github.repository == 'cyberdeliaAI/kladje' && (github.event_name == 'release' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      sha256: ${{ steps.release.outputs.sha256 }}
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - name: Read the release and check the download against its digest
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::Expected a release tag such as v0.3.0, got $TAG."
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          name="Kladje_${version}_universal.dmg"
+          # A release can be published a moment before its files are visible.
+          digest=""
+          for attempt in $(seq 1 10); do
+            digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+              --jq ".assets[] | select(.name == \"$name\") | .digest" || true)
+            [[ -n "$digest" ]] && break
+            sleep 30
+          done
+          if [[ ! "$digest" =~ ^sha256:([0-9a-f]{64})$ ]]; then
+            echo "::error::$TAG has no $name with a published SHA-256."
+            exit 1
+          fi
+          sha="${BASH_REMATCH[1]}"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+            --output "$RUNNER_TEMP/$name" "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$name"
+          echo "$sha  $RUNNER_TEMP/$name" | sha256sum --check --strict
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: cyberdeliaAI/homebrew-apps
+          ref: main
+          path: tap
+          persist-credentials: false
+      - name: Compare with the published cask
+        id: compare
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          SHA256: ${{ steps.release.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          cask=tap/Casks/kladje.rb
+          if grep -qx "  version \"$VERSION\"" "$cask" && grep -qx "  sha256 \"$SHA256\"" "$cask"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  validate:
+    name: Install the cask on ${{ matrix.os }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_ANALYTICS: 1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: cyberdeliaAI/homebrew-apps
+          ref: main
+          persist-credentials: false
+      - name: Point the cask at the release
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SHA256: ${{ needs.prepare.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          sed -i '' -E -e "s/^  version \"[^\"]+\"$/  version \"$VERSION\"/" \
+            -e "s/^  sha256 \"[0-9a-f]{64}\"$/  sha256 \"$SHA256\"/" Casks/kladje.rb
+          grep -qx "  version \"$VERSION\"" Casks/kladje.rb
+          grep -qx "  sha256 \"$SHA256\"" Casks/kladje.rb
+          tap_parent="$(brew --repository)/Library/Taps/cyberdeliaai"
+          mkdir -p "$tap_parent"
+          ln -s "$GITHUB_WORKSPACE" "$tap_parent/homebrew-apps"
+          if brew help trust >/dev/null 2>&1; then
+            brew trust --cask cyberdeliaAI/apps/kladje
+          fi
+      - name: Check the cask definition
+        run: |
+          brew style Casks/kladje.rb
+          brew audit --cask --skip-style --arch all cyberdeliaAI/apps/kladje
+      - name: Install Kladje into a temporary folder and check it
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          brew install --cask --no-ask --appdir="$RUNNER_TEMP/apps" cyberdeliaAI/apps/kladje
+          app="$RUNNER_TEMP/apps/Kladje.app"
+          codesign --verify --deep --strict "$app"
+          spctl --assess --type execute "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION"
+          brew uninstall --cask cyberdeliaAI/apps/kladje
+
+  publish:
+    name: Publish the cask
+    needs: [prepare, validate]
+    if: needs.prepare.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the deploy key
+        env:
+          KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          if [[ -z "$KEY" ]]; then
+            echo "::error::Add HOMEBREW_TAP_DEPLOY_KEY, a deploy key with write access to cyberdeliaAI/homebrew-apps, as an Actions secret."
+            exit 1
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: cyberdeliaAI/homebrew-apps
+          ref: main
+          path: tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+      - name: Update the version and checksum on the current tap
+        working-directory: tap
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SHA256: ${{ needs.prepare.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          sed -i -E -e "s/^  version \"[^\"]+\"$/  version \"$VERSION\"/" \
+            -e "s/^  sha256 \"[0-9a-f]{64}\"$/  sha256 \"$SHA256\"/" Casks/kladje.rb
+          grep -qx "  version \"$VERSION\"" Casks/kladje.rb
+          grep -qx "  sha256 \"$SHA256\"" Casks/kladje.rb
+          if git diff --quiet; then
+            echo "The tap already offers Kladje $VERSION."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/kladje.rb
+          git commit -m "Update Kladje to $VERSION"
+          git push origin HEAD:main
