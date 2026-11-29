@@ -239,6 +239,8 @@
         wrap = storedFlag("wrap", true);
         measure = storedFlag("measure", true);
         applyEditorLayout();
+      } else if (key === "customStyle") {
+        applyCustomStyle();
       } else if (key === "autosave") {
         autosave = storedFlag(key, false);
         $(key).checked = autosave;
@@ -398,6 +400,129 @@
       ? openWindow({kind:"focus", label:entry.label})
       : openRecent(entry.path));
   }
+
+  // ---------------------------------------------------------------- command palette
+
+  // Every menu command, searchable by name or menu. The list comes from the
+  // native menu bar, so it always matches what the menus offer.
+  const palette = $("command-palette"), paletteFilter = $("command-palette-filter");
+  const paletteResults = $("command-palette-results"), paletteStatus = $("command-palette-status");
+  let paletteCommands = [], paletteShown = [], paletteActive = -1;
+
+  /** "CmdOrCtrl+Shift+P" as ⇧⌘P on a Mac and Ctrl+Shift+P elsewhere. */
+  function shortcutLabel(accelerator) {
+    if (!accelerator) return "";
+    const parts = accelerator.split(/\+(?!$)/);
+    const key = parts.pop();
+    const mods = new Set(parts.map(part => part.toLowerCase()));
+    const has = (...names) => names.some(name => mods.has(name));
+    const name = ({comma: ",", period: ".", plus: "+", minus: "-", equal: "=", space: "Space"})[key.toLowerCase()] ?? key.toUpperCase();
+    if (onMac) {
+      return (has("ctrl", "control") ? "⌃" : "") + (has("alt", "option") ? "⌥" : "") + (has("shift") ? "⇧" : "")
+        + (has("cmdorctrl", "commandorcontrol", "cmd", "command", "super") ? "⌘" : "") + name;
+    }
+    return [has("cmdorctrl", "commandorcontrol", "ctrl", "control") && "Ctrl", has("alt", "option") && "Alt",
+      has("shift") && "Shift", name].filter(Boolean).join("+");
+  }
+
+  function selectPalette(index, scroll = true) {
+    const previous = paletteResults.children[paletteActive];
+    if (previous) previous.setAttribute("aria-selected", "false");
+    paletteActive = index;
+    const option = paletteResults.children[index];
+    if (!option) {
+      paletteFilter.removeAttribute("aria-activedescendant");
+      return;
+    }
+    option.setAttribute("aria-selected", "true");
+    paletteFilter.setAttribute("aria-activedescendant", option.id);
+    if (scroll) option.scrollIntoView({block:"nearest"});
+  }
+
+  function filterPalette() {
+    const words = paletteFilter.value.normalize().toLocaleLowerCase().trim().split(/\s+/u).filter(Boolean);
+    const matches = paletteCommands.filter(command => words.every(word => command.haystack.includes(word)));
+    // Commands whose own name matches come before those found through their menu.
+    const named = command => words.every(word => command.name.includes(word));
+    paletteShown = [...matches.filter(named), ...matches.filter(command => !named(command))];
+    paletteResults.replaceChildren(...paletteShown.map((command, index) => {
+      const option = document.createElement("div");
+      option.id = "command-palette-result-" + index;
+      option.className = "quick-open-result command-palette-result";
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", "false");
+      option.dataset.command = command.id;
+      option.dataset.shortcut = shortcutLabel(command.shortcut);
+      const text = document.createElement("span");
+      text.className = "quick-open-result-name";
+      text.textContent = command.title.replace(/…$/u, "");
+      const detail = document.createElement("span");
+      detail.className = "quick-open-result-detail";
+      detail.textContent = [command.path.join(" › "), command.checked ? "On" : ""].filter(Boolean).join(" · ");
+      text.append(document.createElement("br"), detail);
+      const shortcut = document.createElement("kbd");
+      shortcut.className = "command-palette-shortcut";
+      shortcut.textContent = option.dataset.shortcut;
+      option.append(text, shortcut);
+      option.addEventListener("click", () => {
+        selectPalette(index, false);
+        paletteFilter.focus({preventScroll:true});
+      });
+      option.addEventListener("dblclick", () => runPalette(index));
+      return option;
+    }));
+    const count = paletteShown.length;
+    paletteResults.hidden = !count;
+    paletteFilter.setAttribute("aria-expanded", String(Boolean(count)));
+    $("command-palette-go").disabled = !count;
+    paletteStatus.classList.toggle("sr-only", Boolean(count));
+    paletteStatus.textContent = count ? `${count} command${count === 1 ? "" : "s"}` : "No matching commands.";
+    paletteResults.scrollTop = 0;
+    selectPalette(count ? 0 : -1, false);
+  }
+
+  async function showCommandPalette() {
+    if (initializing || palette.open) return;
+    const commands = await invoke("menu_commands");
+    if (closing || modalOpen()) return;
+    paletteCommands = commands.map(command => ({
+      ...command,
+      name: command.title.normalize().toLocaleLowerCase(),
+      haystack: `${command.title} ${command.path.join(" ")}`.normalize().toLocaleLowerCase(),
+    }));
+    paletteFilter.value = "";
+    filterPalette();
+    palette.showModal();
+    paletteFilter.focus();
+  }
+
+  // The palette closes first, so the command runs as if chosen from its menu.
+  function runPalette(index) {
+    const command = paletteShown[index];
+    if (!palette.open || !command) return;
+    palette.close();
+    return runAction(command.id);
+  }
+
+  paletteFilter.addEventListener("input", filterPalette);
+  paletteFilter.addEventListener("keydown", event => {
+    if (event.isComposing || !["ArrowDown", "ArrowUp"].includes(event.key) || !paletteShown.length) return;
+    event.preventDefault();
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    selectPalette(Math.min(paletteShown.length - 1, Math.max(0, paletteActive + step)));
+  });
+  $("command-palette-form").addEventListener("submit", event => {
+    event.preventDefault();
+    return runPalette(paletteActive);
+  });
+  $("command-palette-cancel").addEventListener("click", () => palette.close());
+  palette.addEventListener("close", () => {
+    if (palette.open) return;
+    paletteCommands = [];
+    paletteShown = [];
+    paletteResults.replaceChildren();
+    selectPalette(-1, false);
+  });
 
   quickOpenFilter.addEventListener("input", filterQuickOpen);
   quickOpenFilter.addEventListener("keydown", event => {
@@ -2477,6 +2602,7 @@
 
   window.addEventListener("focus", () => {
     syncChecks();
+    applyCustomStyle();
     return requestDiskCheck(true);
   });
 
@@ -2590,6 +2716,48 @@
   $("zoom-smaller").addEventListener("click", () => setZoom(zoom - 0.1));
   $("zoom-larger").addEventListener("click", () => setZoom(zoom + 0.1));
   $("zoom-default").addEventListener("click", () => setZoom(1));
+
+  // ---------------------------------------------------------------- style sheet
+
+  // A CSS file of the user's own, scoped to the document by the native side.
+  // It is read again whenever the window comes forward, so edits made in
+  // another app show up on return.
+  let styleProblem = null;
+  function showStyleSetting() {
+    const path = store.get("customStyle", "");
+    $("style-remove").hidden = !path;
+    $("style-note").textContent = !path ? "Your own CSS for the preview, PDF and HTML export."
+      : styleProblem ? `${basename(path)}: ${styleProblem}`
+      : `Using ${basename(path)}. Kladje reads it again when you return to this window.`;
+  }
+  async function applyCustomStyle(announce = false) {
+    const path = store.get("customStyle", "");
+    let css = "";
+    styleProblem = null;
+    if (path) {
+      try { css = await invoke("custom_style", {path}); }
+      catch (error) {
+        styleProblem = String(error);
+        if (announce) notify(`The style sheet could not be used. ${styleProblem}`, 8000);
+      }
+    }
+    // A sheet that cannot be read keeps the last version that could.
+    if (!styleProblem) $("custom-style").textContent = css;
+    showStyleSetting();
+  }
+  $("style-choose").addEventListener("click", async () => {
+    try {
+      const path = await T.dialog.open({title: "Choose a Style Sheet", multiple: false, directory: false,
+        filters: [{name: "CSS Style Sheet", extensions: ["css"]}]});
+      if (typeof path !== "string") return;
+      store.set("customStyle", path);
+      await applyCustomStyle(true);
+    } catch (error) { showError(error); }
+  });
+  $("style-remove").addEventListener("click", () => {
+    store.set("customStyle", "");
+    return applyCustomStyle();
+  });
   // The window reopens on the section that was open last.
   function openSettings(tab = settingsTab) {
     syncSettings();
@@ -2690,6 +2858,7 @@
     new_tab: () => runFileAction(() => invoke("open_document_window", {request:{kind:"new"}, tab:true})),
     open: () => runFileAction(chooseAndOpen),
     quick_open: () => runFileAction(showQuickOpen),
+    command_palette: () => showCommandPalette(),
     new_template: () => runFileAction(newFromTemplate),
     compare_disk: () => runFileAction(compareWithDisk),
     rename: () => runFileAction(renameDocument),
@@ -2847,7 +3016,7 @@
   ]);
 
   function modalOpen() {
-    return (outline.open && !sidebarOpen) || quickOpen.open || comparison.open || settings.open || rename.open;
+    return (outline.open && !sidebarOpen) || quickOpen.open || palette.open || comparison.open || settings.open || rename.open;
   }
 
   if (onMac || onWindows) {
@@ -2920,6 +3089,7 @@
     if (split !== 50) setSplit(split);
     applyTheme();
     refreshChrome();
+    applyCustomStyle(true);
 
     try {
       config = await invoke("setup");

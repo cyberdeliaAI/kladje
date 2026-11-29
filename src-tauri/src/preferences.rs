@@ -13,6 +13,10 @@ fn allowed(key: &str, value: &Value) -> bool {
         "theme" => matches!(value.as_str(), Some("light" | "dark" | "auto")),
         "editorFont" => matches!(value.as_str(), Some("mono" | "sans")),
         "zoom" => value.as_f64().is_some_and(|x| (0.5..=3.).contains(&x)),
+        // The path of a .css file, or empty for none.
+        "customStyle" => value.as_str().is_some_and(|path| {
+            path.is_empty() || (path.len() < 4096 && path.to_ascii_lowercase().ends_with(".css"))
+        }),
         "split" => value.as_f64().is_some_and(|x| (0.0..=100.).contains(&x)),
         "sync" | "gutter" | "wrap" | "measure" | "autosave" | "pairing" | "linkPaste"
         | "htmlPaste" | "tablePaste" | "confirmImage" | "readingTime" | "focusParagraph"
