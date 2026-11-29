@@ -2626,6 +2626,8 @@
       moveUp: "This row is already directly below the header.", moveDown: "This is already the last row.",
       deleteColumn: "A table keeps at least one column."}[op] || "This change does not apply here.";
   }
+  // Format → Image Size. A chosen width is written as an HTML <img>.
+  const IMAGE_SIZES = ["image_size_25", "image_size_50", "image_size_75", "image_size_100", "image_size_original"];
   const isoDate = date => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
   const actions = {
     new: () => runFileAction(() => openWindow({kind:"new"})),
@@ -2728,6 +2730,11 @@
         notify(readTableHint(op));
       }
     }])),
+    ...Object.fromEntries(IMAGE_SIZES.map(id => [id, () => {
+      if (!editor.sizeImage(id)) {
+        notify(editor.onImage() ? "The image already has this size." : "Place the cursor on an image.");
+      }
+    }])),
     rule: () => editor.insertBlock(() => ({ text: "---", selectFrom: 3, selectTo: 3 })),
     highlight: () => editor.toggleWrap("=="),
     math: () => editor.toggleWrap("$"),
@@ -2779,7 +2786,7 @@
     "undo", "redo", "bold", "italic", "strike", "code", "link", "h1", "h2", "h3", "h4", "h5", "h6", "h0",
     "find_selection", "fold", "copy_formatted", "bullet", "numbered", "task", "quote", "codeblock", "table", "rule",
     "highlight", "math", "math_block", "footnote", "toc", "date_iso", "date_long", "fold_all", "unfold_all",
-    ...Object.keys(TABLE_EDITS), ...["note", "tip", "important", "warning", "caution"].map(kind => "callout_" + kind),
+    ...Object.keys(TABLE_EDITS), ...IMAGE_SIZES, ...["note", "tip", "important", "warning", "caution"].map(kind => "callout_" + kind),
   ]);
 
   function modalOpen() {
@@ -2799,14 +2806,17 @@
       take() {
         if (!editorMenu || editorMenu.taken || performance.now() - editorMenu.time > 2000) return null;
         editorMenu.taken = true;
-        return JSON.stringify({id: editorMenu.id, tableCommands: editorMenu.menu.tableCommands});
+        const {tableCommands, imageCommands} = editorMenu.menu;
+        return JSON.stringify({id: editorMenu.id, tableCommands, imageCommands});
       },
-      choose(id, command, fromTable) {
+      // `scope` names the submenu: "table" and "image" act at the clicked place.
+      choose(id, command, scope) {
         if (!editorMenu?.taken || editorMenu.id !== id) return;
         const { menu } = editorMenu;
         editorMenu = null;
         if (initializing || closing || modalOpen()) return;
-        if (fromTable) menu.chooseTable(command);
+        if (scope === "table") menu.chooseTable(command);
+        else if (scope === "image") menu.chooseImage(command);
         else if ((EDITING.has(command) || command === "insert_image") && menu.restoreSelection()) {
           runAction(command);
         }

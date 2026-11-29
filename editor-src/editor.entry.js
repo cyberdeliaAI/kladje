@@ -11,6 +11,7 @@ import { spreadsheetPaste, urlOverSelection } from "./smart-paste.mjs";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { adjacentTableCell, tableRowChange } from "./table-row.mjs";
 import { readTable, tableEdit, tableMenuActions } from "./table-edit.mjs";
+import { imageAt, imageMenuActions, resizeImage } from "./image-size.mjs";
 import { footnoteChange } from "./footnote.mjs";
 import { tocBlock, tocUpdate } from "./toc.mjs";
 import { counts, counted, counting, codePoints, countLimit, selectedProseWords, totals } from "./statistics.mjs";
@@ -161,6 +162,15 @@ function create(parent, options = {}) {
     return text;
   };
 
+  /** Gives the image at `position` (the cursor by default) the size of a menu command. */
+  function sizeImage(command, position) {
+    const change = resizeImage(view.state, command, position);
+    if (!change) return false;
+    view.dispatch(change);
+    view.focus();
+    return true;
+  }
+
   function editTable(op, arg, position) {
     const change = tableEdit(view.state, op, arg, position);
     if (!change) return false;
@@ -183,6 +193,8 @@ function create(parent, options = {}) {
       return true;
     },
     inTable: () => readTable(view.state) !== null,
+    onImage: () => imageAt(view.state) !== null,
+    sizeImage,
     /** A structural table edit (see table-edit.mjs). False outside a table. */
     editTable,
     contextMenuAt(event) {
@@ -192,12 +204,15 @@ function create(parent, options = {}) {
       if (position === null) return null;
       const table = readTable(state, position);
       const tableCommands = table ? tableMenuActions(table) : null;
+      const image = imageAt(state, position);
+      const imageCommands = image ? imageMenuActions(image) : null;
       const insideSelection = state.selection.ranges.some(range =>
         !range.empty && position >= range.from && position <= range.to);
       const selection = insideSelection ? state.selection : EditorSelection.single(position);
       const isCurrent = () => view.state.doc === state.doc && !view.state.readOnly;
       return {
         tableCommands,
+        imageCommands,
         restoreSelection() {
           if (!isCurrent()) return false;
           if (!view.state.selection.eq(selection)) view.dispatch({selection});
@@ -207,6 +222,9 @@ function create(parent, options = {}) {
           if (isCurrent() && tableCommands?.includes(op)) {
             editTable(op, undefined, position);
           }
+        },
+        chooseImage(command) {
+          if (isCurrent() && imageCommands?.includes(command)) sizeImage(command, position);
         },
       };
     },
