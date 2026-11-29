@@ -71,32 +71,66 @@ const TABLE_ITEMS: &[&[(&str, &str)]] = &[
     ],
 ];
 
+const IMAGE_ITEMS: &[&[(&str, &str)]] = &[
+    &[
+        ("image_size_25", "25%"),
+        ("image_size_50", "50%"),
+        ("image_size_75", "75%"),
+        ("image_size_100", "100%"),
+    ],
+    &[("image_size_original", "Original Size")],
+];
+
+/// Where a submenu applies. Table and image commands act on the clicked
+/// place and are enabled only when they would change something there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    Text,
+    Table,
+    Image,
+}
+
+impl Scope {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Text => "",
+            Self::Table => "table",
+            Self::Image => "image",
+        }
+    }
+}
+
 struct Submenu {
     title: &'static str,
     groups: &'static [&'static [(&'static str, &'static str)]],
-    table_only: bool,
+    scope: Scope,
 }
 
 const SUBMENUS: &[Submenu] = &[
     Submenu {
         title: "Paragraph",
         groups: PARAGRAPH_ITEMS,
-        table_only: false,
+        scope: Scope::Text,
     },
     Submenu {
         title: "Format",
         groups: FORMAT_ITEMS,
-        table_only: false,
+        scope: Scope::Text,
     },
     Submenu {
         title: "Insert",
         groups: INSERT_ITEMS,
-        table_only: false,
+        scope: Scope::Text,
     },
     Submenu {
         title: "Table",
         groups: TABLE_ITEMS,
-        table_only: true,
+        scope: Scope::Table,
+    },
+    Submenu {
+        title: "Image Size",
+        groups: IMAGE_ITEMS,
+        scope: Scope::Image,
     },
 ];
 
@@ -105,8 +139,32 @@ const SUBMENUS: &[Submenu] = &[
 struct EditorContext {
     id: u64,
     table_commands: Option<Vec<String>>,
+    image_commands: Option<Vec<String>>,
 }
 
-fn command_script(id: u64, command: &str, table_only: bool) -> String {
-    format!("window.kladjeEditorMenu?.choose({id}, '{command}', {table_only})")
+impl EditorContext {
+    /// The commands that apply here, for a submenu that is shown at all.
+    fn commands(&self, scope: Scope) -> Option<&[String]> {
+        match scope {
+            Scope::Text => Some(&[]),
+            Scope::Table => self.table_commands.as_deref(),
+            Scope::Image => self.image_commands.as_deref(),
+        }
+    }
+
+    fn shows(&self, submenu: &Submenu) -> bool {
+        self.commands(submenu.scope).is_some()
+    }
+
+    fn enables(&self, scope: Scope, command: &str) -> bool {
+        scope == Scope::Text
+            || self
+                .commands(scope)
+                .is_some_and(|commands| commands.iter().any(|c| c == command))
+    }
+}
+
+fn command_script(id: u64, command: &str, scope: Scope) -> String {
+    let scope = scope.name();
+    format!("window.kladjeEditorMenu?.choose({id}, '{command}', '{scope}')")
 }

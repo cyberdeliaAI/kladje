@@ -1057,14 +1057,31 @@ test("table, callout, footnote and date commands reach the editor and explain wh
   assert.match(inserted[4], /^\d{4}-\d{2}-\d{2}$/);
 });
 
+test("Format → Image Size resizes the image at the cursor or says why it cannot", async () => {
+  const a = await app();
+  const sized = [];
+  let onImage = true;
+  a.view.sizeImage = command => { sized.push(command); return command === "image_size_50"; };
+  a.view.onImage = () => onImage;
+  await a.menu("image_size_50");
+  assert.deepEqual(sized, ["image_size_50"]);
+  await a.menu("image_size_original");
+  assert.equal(a.get("notice").textContent, "The image already has this size.");
+  onImage = false;
+  await a.menu("image_size_25");
+  assert.equal(a.get("notice").textContent, "Place the cursor on an image.");
+});
+
 test("Windows offers Markdown commands without cancelling the webview's context menu", async () => {
   const a = await app({}, undefined, undefined, "Win32");
   const executed = [];
   a.view.setHeading = level => executed.push(level);
   a.view.contextMenuAt = ({target}) => target === "preview" ? null : {
     tableCommands: target === "table" ? ["moveDown"] : null,
+    imageCommands: target === "image" ? ["image_size_50", "image_size_original"] : null,
     restoreSelection() { executed.push("selection"); return true; },
     chooseTable(command) { executed.push(command); },
+    chooseImage(command) { executed.push(command); },
   };
   const menuAt = target => {
     a.events.contextmenu({
@@ -1075,13 +1092,17 @@ test("Windows offers Markdown commands without cancelling the webview's context 
   };
   const paragraph = menuAt("paragraph");
   assert.equal(paragraph.tableCommands, null);
-  a.editorMenu.choose(paragraph.id, "h2", false);
+  assert.equal(paragraph.imageCommands, null);
+  a.editorMenu.choose(paragraph.id, "h2", "");
   const table = menuAt("table");
   assert.deepEqual(table.tableCommands, ["moveDown"]);
-  a.editorMenu.choose(paragraph.id, "h3", false);
-  a.editorMenu.choose(table.id, "moveDown", true);
+  a.editorMenu.choose(paragraph.id, "h3", "");
+  a.editorMenu.choose(table.id, "moveDown", "table");
+  const image = menuAt("image");
+  assert.deepEqual(image.imageCommands, ["image_size_50", "image_size_original"]);
+  a.editorMenu.choose(image.id, "image_size_50", "image");
   assert.equal(menuAt("preview"), null);
-  assert.deepEqual(executed, ["selection", 2, "moveDown"]);
+  assert.deepEqual(executed, ["selection", 2, "moveDown", "image_size_50"]);
 });
 
 test("the formatting bar runs menu actions, opens its menus and can be hidden", async () => {

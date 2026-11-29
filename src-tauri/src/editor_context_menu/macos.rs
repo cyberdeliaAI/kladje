@@ -102,7 +102,7 @@ impl KladjeEditorContextDelegate {
             menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
         }
         for submenu in SUBMENUS {
-            if !submenu.table_only || context.table_commands.is_some() {
+            if context.shows(submenu) {
                 menu.addItem(&self.submenu(submenu, &context));
             }
         }
@@ -119,7 +119,7 @@ impl KladjeEditorContextDelegate {
             }
             for &(command, title) in *group {
                 let script =
-                    NSString::from_str(&command_script(context.id, command, definition.table_only));
+                    NSString::from_str(&command_script(context.id, command, definition.scope));
                 let item = unsafe {
                     let item = NSMenuItem::initWithTitle_action_keyEquivalent(
                         mtm.alloc(),
@@ -131,13 +131,7 @@ impl KladjeEditorContextDelegate {
                     item.setRepresentedObject(Some(&script));
                     item
                 };
-                item.setEnabled(
-                    !definition.table_only
-                        || context
-                            .table_commands
-                            .as_ref()
-                            .is_some_and(|commands| commands.iter().any(|op| op == command)),
-                );
+                item.setEnabled(context.enables(definition.scope, command));
                 submenu.addItem(&item);
             }
         }
