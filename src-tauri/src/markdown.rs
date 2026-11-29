@@ -541,7 +541,7 @@ pub fn check_document(markdown: &str, source: Option<&Path>) -> Result<String, S
     .map_err(|_| "Could not check this document.".into())
 }
 
-fn comrak_options(target: Target) -> Options<'static> {
+pub(crate) fn comrak_options(target: Target) -> Options<'static> {
     let mut o = Options::default();
 
     // GitHub Flavored Markdown

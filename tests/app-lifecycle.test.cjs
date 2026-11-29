@@ -618,6 +618,34 @@ test("HTML export hands over the diagrams it could draw and exports the rest as 
   assert.match(a.get("notice").textContent, /Exported a\.html/);
 });
 
+test("Word export asks before replacing a file and reports pictures it left out", async () => {
+  const a = await app();
+  a.edit("# Notes\n\n![Far](https://example.com/a.png)");
+  a.dialog.save = () => "/notes/a.docx";
+  a.api.diagram_sources = () => [];
+  let existing = null, asked = 0;
+  a.api.file_version = () => existing;
+  a.dialog.ask = () => { asked++; return false; };
+  a.api.export_docx = ({request}) => {
+    assert.equal(request.path, "/notes/a.docx");
+    assert.match(request.markdown, /# Notes/);
+    assert.equal(request.diagrams.length, 0);
+    return {confirmed: true, warning: "1 picture(s) could not be included."};
+  };
+  const shown = [];
+  a.dialog.message = message => { shown.push(message); return "Ok"; };
+  await a.menu("export_docx");
+  assert.ok(a.calls.some(([cmd]) => cmd === "export_docx"));
+  assert.match(shown[0], /1 picture/);
+  assert.match(a.get("notice").textContent, /Exported a\.docx/);
+  // An existing file is only replaced after asking.
+  existing = {target: "/notes/a.docx", digest: "x"};
+  const before = a.calls.filter(([cmd]) => cmd === "export_docx").length;
+  await a.menu("export_docx");
+  assert.equal(asked, 1);
+  assert.equal(a.calls.filter(([cmd]) => cmd === "export_docx").length, before);
+});
+
 test("recent documents deduplicate, cap at ten, and clear paths and saved positions", async () => {
   const a = await app({"kladje.recent": JSON.stringify(["/notes/old.md", "/notes/old.md", null])});
   a.api.read_file = ({path}) => ({...a.disk, path, content:path});
