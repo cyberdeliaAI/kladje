@@ -92,6 +92,20 @@
       </div>
     </form>
   </dialog>
+  <dialog id="command-palette" aria-labelledby="command-palette-title">
+    <form id="command-palette-form">
+      <h2 id="command-palette-title">Command Palette</h2>
+      <input id="command-palette-filter" type="search" role="combobox" aria-label="Search commands"
+        aria-autocomplete="list" aria-controls="command-palette-results" aria-expanded="false"
+        placeholder="Search commands" autocomplete="off" spellcheck="false" autofocus>
+      <div id="command-palette-results" role="listbox" aria-label="Commands" hidden></div>
+      <p id="command-palette-status" role="status"></p>
+      <div class="dialog-actions">
+        <button type="button" id="command-palette-cancel">Cancel</button>
+        <button type="submit" id="command-palette-go" disabled>Run</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="settings" aria-labelledby="settings-title">
     <form method="dialog" id="settings-form">
       <header class="settings-head">

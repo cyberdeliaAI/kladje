@@ -421,6 +421,21 @@ dialog button { font: inherit; padding: .3rem .65rem; }
 @media print { dialog { display: none !important; } }
 
 #quick-open { width: min(45rem, 90vw); }
+#command-palette { width: min(34rem, 90vw); }
+#command-palette-filter { padding: .45rem .6rem; }
+#command-palette-results {
+  max-height: min(22rem, 50vh);
+  margin: .6rem 0;
+  padding: 4px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.command-palette-result { display: flex; align-items: baseline; gap: .75rem; }
+.command-palette-result .quick-open-result-name { flex: 1; min-width: 0; font-weight: 500; }
+.command-palette-shortcut { flex: none; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+#command-palette-status { color: var(--text-muted); font-size: 12px; }
+#command-palette-status:not(.sr-only) { margin: .75rem 0; }
 #quick-open-filter { padding: .45rem .6rem; }
 .quick-open-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: .75rem; margin: .6rem 0; }
 #quick-open-results {
