@@ -23,6 +23,14 @@ Once a day, Kladje asks GitHub whether a newer version exists. The request says 
 
 The preview targets Apple silicon and Intel Macs, and Windows PCs with an x64 processor. See [Releases](https://github.com/cyberdeliaAI/kladje/releases) for installers.
 
+On a Mac with [Homebrew](https://brew.sh/), install Kladje with:
+
+```sh
+brew install --cask cyberdeliaAI/apps/kladje
+```
+
+Kladje then keeps itself up to date through **Check for Updates…**, so `brew upgrade` leaves it alone.
+
 Explore the [start screen](docs/screenshots/start.png) and [settings](docs/screenshots/settings.png), or read the [Markdown Guide](ui/guide.md) for tips and shortcuts.
 
 Try the [Markdown compatibility test](tests/compatibility/) to see how tables, images and diagrams appear in the preview and in exports.

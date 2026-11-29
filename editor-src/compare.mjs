@@ -21,11 +21,11 @@ const side = (label) => [
 ];
 
 /** Show `mine` on the left and `disk` on the right inside `parent`. */
-export function compareView(parent, mine, disk) {
+export function compareView(parent, mine, disk, labels = {}) {
   const view = new MergeView({
     parent,
-    a: { doc: lines(mine), extensions: side("This window, read-only") },
-    b: { doc: lines(disk), extensions: side("On disk, read-only") },
+    a: { doc: lines(mine), extensions: side(labels.a || "This window, read-only") },
+    b: { doc: lines(disk), extensions: side(labels.b || "On disk, read-only") },
     highlightChanges: true,
     gutter: true,
     // Long unchanged stretches fold away. Three lines of context stay visible.

@@ -376,7 +376,8 @@ fn invoke(
                 expected.as_ref(),
                 export::ExportOptions {
                     line_breaks: args["lineBreaks"].as_bool().unwrap_or(false),
-                    dark: args["dark"].as_bool().unwrap_or(false)
+                    dark: args["dark"].as_bool().unwrap_or(false),
+                    style: None,
                 }
             )?)
         }
