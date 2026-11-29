@@ -1137,6 +1137,15 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
         .item(&item("table_delete_column", "Delete Column", None)?)
         .build()?;
 
+    let image_size = SubmenuBuilder::new(app, "Image Size")
+        .item(&item("image_size_25", "25%", None)?)
+        .item(&item("image_size_50", "50%", None)?)
+        .item(&item("image_size_75", "75%", None)?)
+        .item(&item("image_size_100", "100%", None)?)
+        .separator()
+        .item(&item("image_size_original", "Original Size", None)?)
+        .build()?;
+
     let date = SubmenuBuilder::new(app, "Insert Date")
         .item(&item("date_iso", "Year-Month-Day", None)?)
         .item(&item("date_long", "Written Out", None)?)
@@ -1165,6 +1174,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
         .separator()
         .item(&table)
         .item(&item("insert_image", "Insert Local Image…", None)?)
+        .item(&image_size)
         .item(&item("rule", "Horizontal Rule", None)?)
         .item(&date)
         .separator()
