@@ -106,6 +106,7 @@ struct Format {
     bold: bool,
     italic: bool,
     strike: bool,
+    underline: bool,
     highlight: bool,
     superscript: bool,
     subscript: bool,
@@ -465,6 +466,9 @@ impl<'a> Writer<'a> {
         if format.highlight {
             props.push_str("<w:highlight w:val=\"yellow\"/>");
         }
+        if format.underline {
+            props.push_str("<w:u w:val=\"single\"/>");
+        }
         if format.superscript {
             props.push_str("<w:vertAlign w:val=\"superscript\"/>");
         } else if format.subscript {
@@ -552,8 +556,28 @@ impl<'a> Writer<'a> {
 
     fn inlines(&mut self, node: &'a AstNode<'a>, format: Format) -> String {
         let mut out = String::new();
+        let mut underline_depth = 0usize;
         for child in node.children() {
-            out.push_str(&self.inline(child, format));
+            if let NodeValue::HtmlInline(tag) = &child.data().value {
+                match tag.trim().to_ascii_lowercase().as_str() {
+                    "<u>" | "<ins>" => {
+                        underline_depth += 1;
+                        continue;
+                    }
+                    "</u>" | "</ins>" => {
+                        underline_depth = underline_depth.saturating_sub(1);
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            out.push_str(&self.inline(
+                child,
+                Format {
+                    underline: format.underline || underline_depth > 0,
+                    ..format
+                },
+            ));
         }
         out
     }
@@ -1171,6 +1195,14 @@ mod tests {
         ```rust\nfn main() {\n\tprintln!(\"<hi>\");\n}\n```\n\n$$\nh(t) = h_0\n$$\n\n\
         | Bird | Count |\n| :-- | --: |\n| Heron | 2 |\n| Curlew |\n\n---\n\n## Birds\n\nTerm\n: Details\n\n\
         <details><summary>More</summary>Hidden</details>\n\n[^1]: The note, with **bold**.\n";
+
+    #[test]
+    fn inline_underline_is_preserved_in_word() {
+        let (parts, _) = export("Before <u>one **two**</u> after", None, &[]);
+        let xml = String::from_utf8_lossy(&parts["word/document.xml"]);
+        assert_eq!(xml.matches("<w:u w:val=\"single\"/>").count(), 2);
+        assert!(xml.contains("<w:b/><w:u w:val=\"single\"/>"));
+    }
 
     #[test]
     fn a_document_becomes_a_complete_word_package() {

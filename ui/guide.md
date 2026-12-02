@@ -19,7 +19,9 @@ To change the size of an image, right-click it in the source or place the cursor
 
 HTTPS images require permission in **View → Remote Images for This Document**. An unavailable image shows its description. Standalone HTML embeds supported local images so the exported file can move. **File → Export → Word Document…** writes a .docx with Word's own styles for headings, quotes, lists and tasks, code, tables and footnotes, so the document keeps working in Word and similar programs. Local PNG, JPEG and GIF pictures and drawn diagrams are embedded; formulas come out as their LaTeX text. PDF uses the current rendered document, including when only the editor is visible. In **Settings → Preview**, choose dark colors for HTML and PDF independently of the editor. **Settings → Preview → Style sheet** adds a CSS file of your own to the preview, PDF and HTML export. Its rules apply to the document only; `body` means the document, and rules written for `.markdown-body` keep working. Kladje reads the file again when you return to the window. Fonts and images in it must be `data:` URLs, because nothing in the sheet may load from elsewhere. On macOS you can also include page numbers, the document title and the print date.
 
-**View → Check Document** lists missing local files and images without a description by line number. Save the document to check relative paths. The check stays inside its folder and skips web addresses.
+**File → Export → Markdown with Images (ZIP)…** bundles the editable text with the local PNG, JPEG, GIF and WebP files it uses, keeping their relative paths. Online images remain links. Word export preserves inline underlining written as `<u>text</u>`.
+
+**View → Check Document** lists missing local files and images without a description by line number. Save the document to check relative paths. The check stays inside its folder and skips web addresses. A separate section flags syntax that other readers may display differently, such as Mermaid, math and inline underlining.
 
 Relative Markdown links can include a section, as in `[Notes](meeting%20notes.md#decisions)`. A second heading with the same name gets the suffix `-1`. External links open with the system handler.
 
@@ -102,7 +104,7 @@ flowchart LR
   Review -->|not yet| Draft
 ```
 
-Flowcharts, sequence, class, state and entity diagrams, Gantt charts, pie charts and the other [Mermaid](https://mermaid.js.org) diagram types work. If a diagram cannot be drawn, its text stays visible with a short reason below it. Double-click a diagram to go to its source. Other Markdown readers that do not know Mermaid show the same block as code.
+Flowcharts, sequence, class, state and entity diagrams, Gantt charts, pie charts and the other [Mermaid](https://mermaid.js.org) diagram types work. If a diagram cannot be drawn, its text stays visible with a short reason below it. Choose **Enlarge diagram…** to zoom, drag or scroll around, or fit the diagram to the window. Double-click a diagram in the preview to go to its source. Other Markdown readers that do not know Mermaid show the same block as code.
 
 ## Footnotes and more
 
@@ -162,6 +164,10 @@ The formatting bar along the bottom of the source has headings, a task, lists an
 
 Use **Kladje → Settings…** (⌘,) on macOS or **File → Settings…** on other desktops. **General** covers saving and pasting, **Editor** the formatting bar, layout and focus, **Preview** line breaks and scrolling, **Appearance** the theme, text size and a monospaced or proportional editor font, and **Updates** the daily check for a new version on GitHub. Normal paste keeps plain text by default. With URL paste enabled, select a label and paste an HTTP or HTTPS address. With rich-text conversion enabled, paste formatted content to insert Markdown. Shift with the platform’s plain-paste shortcut bypasses these conversions. **Edit → Copy as Formatted Text** puts both Markdown source and formatted HTML on the clipboard, for a selection of up to 4 MiB.
 
+Type `/table` or `/mermaid` on its own line and press Tab to insert a starter block. The first label is selected for editing.
+
+Choose **Edit Table…** above a preview table or from **Format → Table** with the cursor in a table. Tab between cells, or use the Row and Column menus to add, move or delete them. **Apply** writes the grid back as aligned Markdown in a single undo step. **Cancel** discards your changes.
+
 Use Tab and Shift-Tab to select adjacent GFM table cells. **Format → Table** adds rows above or below and columns before or after the cursor, moves a row, aligns a column, deletes a row or column, and **Tidy Table** pads the columns so the source lines up. Choose **Format → Fold or Unfold at Cursor** on a heading, or **Fold All** and **Unfold All**. **⌘E** opens Find with the current selection; **⌘⇧C** toggles inline code. Fenced JavaScript, TypeScript, HTML and CSS have editor syntax colors. A closed initial frontmatter block stays in the file and is excluded from the prose word total.
 
 Click a standard list checkbox in the preview or focus it and press Space to change its Markdown marker. Undo restores it. Checkboxes stay read-only in exports, tables and documents containing raw HTML. The status bar shows the encoding and line endings of the current document. Optional reading time uses 200 words per minute.
@@ -175,6 +181,6 @@ Standalone HTML exports recognize a simple, single-line `title` and `lang` at th
 
 ### Changes from another application
 
-A clean document reloads when its active window notices an external edit. If you have unsaved changes, **Keep Edits** preserves your draft and pauses automatic saving. Use **File → Compare with Disk** to review the differences or **Save As** to keep a separate copy. A missing file stays open for recovery.
+Kladje watches the open file for external edits. A clean document reloads when its window is active. If you have unsaved changes, **Keep Edits** preserves your draft and pauses automatic saving. Use **File → Compare with Disk** to review the differences or **Save As** to keep a separate copy. A missing file stays open for recovery.
 
 If another program writes during an exFAT save, **Save My Version Separately…** saves your editor text in a new folder beside the file. You continue editing the copy, so relative image and link paths resolve from that folder. **Keep Editing** keeps your draft and its recovery. If autosave detects this conflict, press **Save** to see the choice.

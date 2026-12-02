@@ -412,6 +412,28 @@ html, body {
 }
 
 dialog { width: min(28rem, 90vw); max-height: 90vh; overflow: auto; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 1rem; box-shadow: 0 12px 36px #0003; }
+#table-grid, #diagram-viewer { width: min(52rem, 92vw); }
+.table-tools, .grid-pager, .diagram-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.table-tools label { display: flex; gap: .4rem; align-items: center; }
+.table-tools select { width: auto; }
+.grid-scroll { overflow: auto; max-height: 55vh; margin: .5rem 0 1rem; }
+#grid-cells { border-spacing: 0; min-width: 100%; }
+#grid-cells :is(th,td) { padding: 2px; border-bottom: 1px solid var(--border); }
+#grid-cells th { background: var(--bg-chrome); }
+#grid-cells input { margin: 0; min-width: 8rem; padding: .35rem; background: transparent; color: var(--text); border: 1px solid transparent; }
+#grid-cells input:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
+.grid-pager { margin-bottom: .7rem; }
+.grid-pager[hidden] { display: none; }
+#diagram-viewport { height: min(62vh, 40rem); overflow: auto; background: var(--bg-editor); border: 1px solid var(--border); cursor: grab; }
+#diagram-viewport:active { cursor: grabbing; }
+#diagram-detail { display: block; max-width: none; margin: auto; user-select: none; }
+.diagram-controls { margin-top: .75rem; }
+#diagram-close { margin-left: auto; }
+#diagram-scale { min-width: 3.2em; text-align: center; }
+#preview .preview-action { user-select: none; font: 500 .78rem system-ui; color: var(--text-muted); background: var(--bg-chrome); border: 1px solid var(--border); border-radius: 5px; padding: .2rem .55rem; cursor: pointer; }
+#preview caption { text-align: end; }
+#preview .diagram-drawn .preview-action { display: block; margin: .45rem 0 0 auto; }
+@media print { .preview-action { display: none !important; } }
 dialog::backdrop { background: #0005; }
 dialog h2 { font-size: 1.2rem; margin: 0 0 .65rem; }
 dialog input, dialog select { display: block; width: 100%; font: inherit; margin: .5rem 0; }

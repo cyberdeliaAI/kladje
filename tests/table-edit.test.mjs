@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EditorState } from "@codemirror/state";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { readTable, tableEdit, tableMenuActions } from "../editor-src/table-edit.mjs";
+import { changeTable, escapeCell, readTable, tableEdit, tableMenuActions, tableTransaction } from "../editor-src/table-edit.mjs";
 
 const doc = "Intro\n\n| Name | Qty |\n| :-- | --: |\n| Apple \\| pear | 2 |\n| Fig | 10 |\n\nAfter";
 const at = (needle, text = doc) =>
@@ -24,6 +24,18 @@ test("a table is read from the syntax tree with escaped pipes, alignment and the
   assert.deepEqual([table.row, table.column], [2, 0]);
   assert.equal(readTable(at("Intro")), null);
   assert.equal(readTable(at("After")), null);
+});
+
+test("grid cell input stays in one column through a move and a single source transaction", () => {
+  const state = at("Fig");
+  const model = readTable(state);
+  model.rows[2].cells[0] = escapeCell(String.raw`**pipe** | a \| b \\| c`);
+  const moved = changeTable(model, "moveRight");
+  const edited = state.update(tableTransaction(moved)).state;
+  const after = readTable(edited);
+  assert.equal(after.columns, 2);
+  assert.equal(after.rows[2].cells[1], String.raw`**pipe** \| a \| b \\\| c`);
+  assert.deepEqual(after.aligns, ["right", "left"]);
 });
 
 test("formatting pads columns by their alignment and keeps the text around the table", () => {

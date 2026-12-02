@@ -282,6 +282,22 @@
       <div class="dialog-actions"><button>Done</button></div>
     </form>
   </dialog>
+  <dialog id="table-grid" aria-labelledby="table-grid-title">
+    <h2 id="table-grid-title">Edit Table</h2>
+    <div class="table-tools">
+      <label>Row <select id="grid-row"><option value="">Choose action…</option><option value="rowAbove">Add above</option><option value="rowBelow">Add below</option><option value="moveUp">Move up</option><option value="moveDown">Move down</option><option value="deleteRow">Delete row</option></select></label>
+      <label>Column <select id="grid-column"><option value="">Choose action…</option><option value="columnBefore">Add before</option><option value="columnAfter">Add after</option><option value="moveLeft">Move left</option><option value="moveRight">Move right</option><option value="deleteColumn">Delete column</option></select></label>
+    </div>
+    <div class="grid-scroll"><table id="grid-cells" aria-label="Table cells"></table></div>
+    <div class="grid-pager" id="grid-pager" hidden><button type="button" id="grid-prev">Previous rows</button><span id="grid-range" aria-live="polite"></span><button type="button" id="grid-next">Next rows</button></div>
+    <p id="grid-error" role="alert" hidden></p>
+    <div class="dialog-actions"><button type="button" id="grid-cancel">Cancel</button><button type="button" id="grid-apply">Apply</button></div>
+  </dialog>
+  <dialog id="diagram-viewer" aria-labelledby="diagram-title">
+    <h2 id="diagram-title">Diagram</h2>
+    <div id="diagram-viewport" tabindex="0" role="region" aria-label="Diagram canvas"><img id="diagram-detail" alt="" draggable="false"></div>
+    <div class="diagram-controls"><button type="button" id="diagram-out" aria-label="Zoom out">−</button><output id="diagram-scale" aria-live="polite"></output><button type="button" id="diagram-in" aria-label="Zoom in">+</button><button type="button" id="diagram-fit">Fit</button><button type="button" id="diagram-close">Close</button></div>
+  </dialog>
   <dialog id="rename" aria-labelledby="rename-title">
     <form id="rename-form">
       <h2 id="rename-title">Rename</h2>

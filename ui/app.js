@@ -632,7 +632,7 @@
       ["h5", "Heading 5", "⌘5"], ["h6", "Heading 6", "⌘6"], sep, ["h0", "Paragraph", "⌥⌘0"]],
     list: [["bullet", "Bullet List", "⇧⌘8"], ["numbered", "Numbered List", "⇧⌘7"], ["quote", "Quote", "⇧⌘."], sep,
       ["callout_note", "Note"], ["callout_tip", "Tip"], ["callout_important", "Important"], ["callout_warning", "Warning"], ["callout_caution", "Caution"]],
-    table: [["table", "Insert Table", "⌥⌘T"], sep, ["table_row_above", "Add Row Above"], ["table_row", "Add Row Below"],
+    table: [["table", "Insert Table", "⌥⌘T"], ["table_grid", "Edit Table…"], sep, ["table_row_above", "Add Row Above"], ["table_row", "Add Row Below"],
       ["table_column_before", "Add Column Before"], ["table_column_after", "Add Column After"], sep,
       ["table_row_up", "Move Row Up"], ["table_row_down", "Move Row Down"], ["table_format", "Tidy Table"], sep,
       ["table_delete_row", "Delete Row"], ["table_delete_column", "Delete Column"]],
@@ -848,7 +848,7 @@
   });
 
   let shownTitle = null;
-  let representedPath;
+  let representedPath, watchingDisk = false;
   function refreshChrome() {
     renderStart();
     const dirty = session.isDirty();
@@ -862,6 +862,11 @@
     els.docName.title = (doc.path || "Not saved yet") + (dirty ? " — edited" : "");
     if (representedPath !== doc.path) {
       representedPath = doc.path;
+      const path = doc.path;
+      watchingDisk = false;
+      invoke("watch_document", {path}).then(active => {
+        if (doc.path === path) watchingDisk = active === true;
+      }).catch(report);
       invoke("sync_document_icon").catch(report);
     }
     const title = `${dirty ? "• " : ""}${doc.name} — Kladje`;
@@ -1130,6 +1135,7 @@
           if (html === undefined) throw failure || new Error("Missing preview");
           patchPreview(typeof html === "string" ? html : html.html, html.assets || {});
           bindPreviewTasks(html.tasks || {}, snapshot);
+          bindTableButtons();
           drawDiagrams();
           shown = { snapshot: { document: snapshot.document, revision: snapshot.revision }, source, remote, lineBreaks };
           refreshWanted = false;
@@ -1240,6 +1246,37 @@
     }
   }
 
+  let openGrid, openDiagram;
+  const tableButtons = new WeakSet();
+  function previewButton(label, action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "preview-action";
+    button.textContent = label;
+    button.addEventListener("click", action);
+    button.addEventListener("dblclick", event => event.stopPropagation());
+    return button;
+  }
+  function editGrid(line) {
+    if (closing || initializing || modalOpen()) return;
+    const table = editor.tableDraft(line);
+    if (!table) return notify("Place the cursor inside a Markdown table.");
+    const snapshot = session.snapshot();
+    openGrid ||= window.KladjeEditor.tableGrid($);
+    openGrid(table, () => !closing && session.isCurrent(snapshot));
+  }
+  function bindTableButtons() {
+    for (const table of els.preview.querySelectorAll("table[data-kladje-table][data-sourcepos]")) {
+      if (tableButtons.has(table)) continue;
+      tableButtons.add(table);
+      const button = previewButton("Edit Table…", () => {
+        if (previewCurrent()) editGrid(parseInt(table.dataset.sourcepos, 10));
+        else notify("Refresh the preview to edit this table.");
+      });
+      table.createCaption().append(button);
+    }
+  }
+
   let taskBindings = new WeakMap();
   let tasksBound = false;
   function bindPreviewTasks(tasks, snapshot) {
@@ -1308,6 +1345,7 @@
     block.querySelector(".diagram-error")?.remove();
     if (result.error) {
       image?.remove();
+      block.querySelector(".preview-action")?.remove();
       block.classList.remove("diagram-drawn");
       drawnDiagrams.delete(line);
       const note = document.createElement("span");
@@ -1359,6 +1397,13 @@
     image.width = drawn.width;
     image.height = drawn.height;
     image.src = drawn.src;
+    if (!block.querySelector(".preview-action")) {
+      block.append(previewButton("Enlarge diagram…", () => {
+        if (modalOpen() || image.classList.contains("stale")) return;
+        openDiagram ||= window.KladjeEditor.diagramViewer($);
+        openDiagram({ src: image.src, alt: image.alt, width: Number(image.getAttribute("width")), height: Number(image.getAttribute("height")) });
+      }));
+    }
     block.classList.add("diagram-drawn");
     return image;
   }
@@ -2708,7 +2753,7 @@
 
   async function pollDisk() {
     try { await requestDiskCheck(); }
-    finally { if (!closing) setTimeout(pollDisk, DISK_INTERVAL); }
+    finally { if (!closing) setTimeout(pollDisk, watchingDisk ? 15000 : DISK_INTERVAL); }
   }
 
   window.addEventListener("focus", () => {
@@ -2944,7 +2989,6 @@
   });
   updateEls.page.addEventListener("click", () => Promise.resolve(updateRuns.page()).catch(showError));
 
-  const TABLE = "| Column 1 | Column 2 |\n| --- | --- |\n| Cell | Cell |";
   // Menu id → table-edit.mjs operation.
   const TABLE_EDITS = {
     table_row: ["rowBelow"], table_row_above: ["rowAbove"],
@@ -3025,6 +3069,20 @@
     save_as: () => queuedSave(true),
     import: () => runFileAction(chooseAndImport),
     export_html: () => runFileAction(exportHtml),
+    export_bundle: () => runFileAction(async () => {
+      const file = (stem(doc.name) || "Untitled") + ".zip";
+      const path = await T.dialog.save({title: "Export Markdown with Images",
+        defaultPath: doc.path ? resolvePath(dirname(doc.path), file) : file,
+        filters: [{name:"ZIP archive", extensions:["zip"]}]});
+      if (!path) return;
+      const expected = await invoke("file_version", {path});
+      if (expected && !await T.dialog.ask(`Replace “${basename(path)}” with this archive?`, {
+        title:"Export Markdown with Images", okLabel:"Replace File", cancelLabel:"Cancel"
+      })) return;
+      const result = await invoke("export_bundle", {path, markdown:editor.getText(), expected});
+      if (result.warning) await showError(result.warning);
+      if (result.confirmed) notify(`Exported ${basename(path)}`);
+    }),
     export_docx: () => runFileAction(exportDocx),
     export_pdf: () => runFileAction(printDocument),
     insert_image: () => runFileAction(() => insertImage()),
@@ -3062,7 +3120,9 @@
     quote: () => editor.toggleList("quote"),
     codeblock: () =>
       editor.insertBlock((selected) => ({ text: "```\n" + selected + "\n```", selectFrom: 3, selectTo: 3 })),
-    table: () => editor.insertBlock(() => ({ text: TABLE, selectFrom: 2, selectTo: 10 })),
+    table: () => editor.insertTemplate("table"),
+    mermaid: () => editor.insertTemplate("mermaid"),
+    table_grid: () => editGrid(),
     ...Object.fromEntries(Object.entries(TABLE_EDITS).map(([id, [op, arg]]) => [id, () => {
       if (!editor.editTable(op, arg)) {
         notify(readTableHint(op));
@@ -3122,13 +3182,13 @@
 
   const EDITING = new Set([
     "undo", "redo", "bold", "italic", "strike", "code", "link", "h1", "h2", "h3", "h4", "h5", "h6", "h0",
-    "find_selection", "fold", "copy_formatted", "bullet", "numbered", "task", "quote", "codeblock", "table", "rule",
+    "find_selection", "fold", "copy_formatted", "bullet", "numbered", "task", "quote", "codeblock", "table", "mermaid", "table_grid", "rule",
     "highlight", "math", "math_block", "footnote", "toc", "date_iso", "date_long", "fold_all", "unfold_all",
     ...Object.keys(TABLE_EDITS), ...IMAGE_SIZES, ...["note", "tip", "important", "warning", "caution"].map(kind => "callout_" + kind),
   ]);
 
   function modalOpen() {
-    return (outline.open && !sidebarOpen) || quickOpen.open || palette.open || comparison.open || versionsDialog.open || settings.open || rename.open;
+    return $("table-grid").open || $("diagram-viewer").open || (outline.open && !sidebarOpen) || quickOpen.open || palette.open || comparison.open || versionsDialog.open || settings.open || rename.open;
   }
 
   if (onMac || onWindows) {
@@ -3227,6 +3287,9 @@
     });
     await T.event.listen("document-fragment", () => {
       if (!initializing) runFileAction(fragment).catch(showError);
+    }, target);
+    await T.event.listen("document-disk-event", () => {
+      if (!document.hidden && document.hasFocus?.() !== false) schedule("disk-event", () => requestDiskCheck(true), 120);
     }, target);
     const initialDocument = runFileAction(openInitialDocument).catch(showError);
     await T.event.listen("menu", (event) => runAction(event.payload), {target:appWindow.label});

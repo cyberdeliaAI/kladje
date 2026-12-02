@@ -70,6 +70,12 @@ export function readTable(state, position) {
   };
 }
 
+// An unescaped pipe in a grid cell is content, never a new column.
+export function escapeCell(text) {
+  return text.replace(/(\\*)\|/g, (match, slashes) =>
+    slashes.length % 2 ? match : slashes + "\\|");
+}
+
 const tableActions = {
   rowAbove: ({row}) => row > 0,
   rowBelow: () => true,
@@ -128,8 +134,7 @@ export function writeTable(table) {
  * Apply `op` to the table under the cursor. Returns a transaction spec or null
  * when the cursor is not in a table or the operation does not apply there.
  */
-export function tableEdit(state, op, arg, position) {
-  const table = readTable(state, position);
+export function changeTable(table, op, arg) {
   if (!table || (Object.hasOwn(tableActions, op) && !tableActions[op](table))) return null;
   let { row, column } = table;
   const rows = table.rows.map(r => ({ ...r, cells: [...r.cells] }));
@@ -192,7 +197,17 @@ export function tableEdit(state, op, arg, position) {
     default:
       return null;
   }
-  const written = writeTable({ prefix: table.prefix, rows, aligns });
+  return { ...table, rows, aligns, row, column, columns: Math.max(aligns.length, ...rows.map(r => r.cells.length)) };
+}
+
+export function tableEdit(state, op, arg, position) {
+  const table = changeTable(readTable(state, position), op, arg);
+  return table && tableTransaction(table);
+}
+
+export function tableTransaction(table) {
+  const { row, column } = table;
+  const written = writeTable(table);
   // Place the cursor in the affected cell. Line 1 of the output is the delimiter.
   const outputLine = row === 0 ? 0 : row + 1;
   const offset = written.lines.slice(0, outputLine).reduce((n, l) => n + l.length + 1, 0) +

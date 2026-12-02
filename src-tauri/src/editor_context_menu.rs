@@ -49,6 +49,7 @@ const INSERT_ITEMS: &[&[(&str, &str)]] = &[
         ("codeblock", "Code Block"),
         ("math_block", "Math Block"),
         ("table", "Insert Table"),
+        ("mermaid", "Mermaid Diagram"),
     ],
     &[
         ("rule", "Horizontal Rule"),
