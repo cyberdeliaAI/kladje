@@ -1,7 +1,7 @@
 {
   "name": "kladje",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "license": "MIT",
   "description": "Kladje - a light, fast Markdown editor (Rust + Tauri)",
   "scripts": {
