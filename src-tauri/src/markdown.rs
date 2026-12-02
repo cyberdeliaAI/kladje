@@ -61,13 +61,22 @@ pub struct TaskMarker {
     pub checked: bool,
 }
 
-// Mark only the checkbox emitted for an actual Markdown list task. The sanitizer
+// Mark only controls derived from Markdown list tasks and pipe tables. The sanitizer
 // consumes the per-render prefix before the HTML reaches the webview.
 fn preview_task_html<'a>(
     context: &mut comrak::html::Context<&str>,
     node: &'a AstNode<'a>,
     entering: bool,
 ) -> Result<comrak::html::ChildRendering, fmt::Error> {
+    if entering && matches!(node.data().value, NodeValue::Table(_)) {
+        context.cr()?;
+        let prefix = context.user;
+        write!(context, "<table data-kladje-table=\"{prefix}editable\"")?;
+        comrak::html::render_block_id(context, node)?;
+        comrak::html::render_sourcepos(context, node)?;
+        context.write_str(">\n")?;
+        return Ok(comrak::html::ChildRendering::HTML);
+    }
     let checked = match &node.data().value {
         NodeValue::TaskItem(task)
             if entering
@@ -317,8 +326,10 @@ impl Renderer {
             }
         }
 
+        let mut has_table = false;
         for node in root.descendants() {
             let mut ast = node.data_mut();
+            has_table |= matches!(ast.value, NodeValue::Table(_));
             if let NodeValue::HtmlBlock(block) = &ast.value {
                 if block.literal.trim() == "<!-- pagebreak -->" {
                     ast.value = NodeValue::Raw(
@@ -362,7 +373,9 @@ impl Renderer {
 
         let mut html = String::with_capacity(markdown.len() * 2);
         let mut random = [0u8; 16];
-        let task_prefix = if !tasks.is_empty() && getrandom::fill(&mut random).is_ok() {
+        let task_prefix = if (known.is_some() && has_table || !tasks.is_empty())
+            && getrandom::fill(&mut random).is_ok()
+        {
             Some(format!("{:032x}:", u128::from_ne_bytes(random)))
         } else {
             tasks.clear();
@@ -540,11 +553,38 @@ pub fn check_document(markdown: &str, source: Option<&Path>) -> Result<String, S
         let arena = Arena::new();
         let root = parse_document(&arena, markdown, &comrak_options(Target::Preview));
         let mut result = Vec::new();
+        let mut compatibility = Vec::new();
         let mut checked = 0;
         let mut skipped = 0;
         let mut references = 0;
         for node in root.descendants() {
             let ast = node.data();
+            let kind = match &ast.value {
+                NodeValue::Highlight => Some("Highlight (==…==) may appear as literal text."),
+                NodeValue::Superscript => Some("Superscript (^…^) requires a Markdown extension."),
+                NodeValue::Subscript => Some("Subscript (~…~) requires a Markdown extension."),
+                NodeValue::Math(_) | NodeValue::MathBlock(_) => {
+                    Some("Math requires a reader that supports LaTeX.")
+                }
+                NodeValue::CodeBlock(code) if is_math_fence(&code.info) => {
+                    Some("Math requires a reader that supports LaTeX.")
+                }
+                NodeValue::CodeBlock(code)
+                    if code.info.split_whitespace().next() == Some("mermaid") =>
+                {
+                    Some("Mermaid diagrams appear as code in readers without Mermaid.")
+                }
+                NodeValue::HtmlInline(tag) if tag.trim().eq_ignore_ascii_case("<u>") => {
+                    Some("Underlining uses inline HTML. Some readers strip it.")
+                }
+                _ => None,
+            };
+            if let Some(kind) = kind {
+                let note = format!("Line {} · {kind}", ast.sourcepos.start.line);
+                if compatibility.len() < 17 && !compatibility.contains(&note) {
+                    compatibility.push(note);
+                }
+            }
             let (link, image) = match &ast.value {
                 NodeValue::Link(link) => (link, false),
                 NodeValue::Image(link) => (link, true),
@@ -583,11 +623,18 @@ pub fn check_document(markdown: &str, source: Option<&Path>) -> Result<String, S
             }
         }
         if result.is_empty() {
-            result.push("No issues found in the items checked.".into());
+            result.push("No issues found with the links and image descriptions checked.".into());
         }
         result.push(format!(
             "Local destinations checked: {checked}. Unchecked: {skipped}."
         ));
+        if !compatibility.is_empty() {
+            result.push("\nCompatibility with other Markdown readers".into());
+            if compatibility.len() > 16 {
+                compatibility[16] = "Additional compatibility notes omitted.".into();
+            }
+            result.extend(compatibility);
+        }
         result.join("\n")
     }))
     .map_err(|_| "Could not check this document.".into())
@@ -783,6 +830,7 @@ fn sanitizer(
     b.add_tag_attributes("input", ["type", "checked", "disabled"]);
     if task_prefix.is_some() {
         b.add_tag_attributes("input", ["data-kladje-task"]);
+        b.add_tag_attributes("table", ["data-kladje-table"]);
     }
     b.add_tag_attributes("details", ["open"]);
     b.add_tag_attributes("a", ["name"]);
@@ -852,7 +900,7 @@ fn sanitizer(
     }
     b.set_tag_attribute_value("img", "referrerpolicy", "no-referrer");
     b.attribute_filter(move |element, attribute, value| {
-        if attribute == "data-kladje-task" {
+        if matches!(attribute, "data-kladje-task" | "data-kladje-table") {
             return value
                 .strip_prefix(task_prefix.as_deref()?)
                 .map(Cow::Borrowed);
@@ -940,6 +988,25 @@ mod tests {
     }
     fn export(md: &str) -> String {
         Renderer::new().render(md, Target::Export)
+    }
+
+    #[test]
+    fn only_a_markdown_table_gets_a_live_edit_control() {
+        let doc = "| Name |\n| --- |\n| Ada |\n\n<table data-kladje-table='editable'><tr><td>HTML</td></tr></table>";
+        let live = Renderer::new()
+            .preview_update(doc, None, false, vec![], false)
+            .unwrap();
+        assert_eq!(live.html.matches("data-kladje-table").count(), 1);
+        assert!(!export(doc).contains("data-kladje-table"));
+    }
+
+    #[test]
+    fn compatibility_notes_use_real_syntax_and_source_lines() {
+        let md = "Plain `<u>` and `==sample==`.\n\n<u>text</u>\n\n```mermaid\nflowchart LR\n```\n";
+        let report = check_document(md, None).unwrap();
+        assert!(report.contains("Line 3 · Underlining"), "{report}");
+        assert!(report.contains("Line 5 · Mermaid"), "{report}");
+        assert!(!report.contains("Line 1 ·"), "{report}");
     }
 
     #[test]

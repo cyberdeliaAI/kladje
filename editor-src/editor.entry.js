@@ -3,14 +3,16 @@
 //
 // Rebuild ui/vendor/editor.js after changing this file:  npm run build:editor
 
+import { tableGrid, diagramViewer } from "./preview-tools.mjs";
 import { paragraphFocus, typewriter } from "./writing-modes.mjs";
 import { inlineCodeChange } from "./inline-code.mjs";
 import { changedSections, compareView } from "./compare.mjs";
 import { documentLanguage } from "./markdown-language.mjs";
 import { spreadsheetPaste, urlOverSelection } from "./smart-paste.mjs";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { expandBlockTemplate, tableTemplate, mermaidTemplate } from "./block-templates.mjs";
 import { adjacentTableCell, tableRowChange } from "./table-row.mjs";
-import { readTable, tableEdit, tableMenuActions } from "./table-edit.mjs";
+import { changeTable, escapeCell, readTable, tableEdit, tableMenuActions, tableTransaction } from "./table-edit.mjs";
 import { imageAt, imageMenuActions, resizeImage } from "./image-size.mjs";
 import { footnoteChange } from "./footnote.mjs";
 import { tocBlock, tocUpdate } from "./toc.mjs";
@@ -28,6 +30,7 @@ import {
 import {
   defaultKeymap,
   history,
+  isolateHistory,
   historyKeymap,
   indentWithTab,
   undo,
@@ -98,6 +101,12 @@ function create(parent, options = {}) {
     EditorState.phrases.of({next:"Next",previous:"Previous",replace:"Replace","replace all":"Replace all","match case":"Match case","by word":"Whole word"}),
 
     keymap.of([
+      {key: "Tab", run(view) {
+        const change = expandBlockTemplate(view.state);
+        if (!change) return false;
+        view.dispatch(change);
+        return true;
+      }},
       ...[["Tab",1],["Shift-Tab",-1]].map(([key,direction])=>({key,run(view) {
         const change=adjacentTableCell(view.state,direction);
         if (!change) return false;
@@ -191,6 +200,34 @@ function create(parent, options = {}) {
       view.dispatch(change);
       view.focus();
       return true;
+    },
+    insertTemplate(kind) {
+      const text = kind === "table" ? tableTemplate : mermaidTemplate;
+      const label = kind === "table" ? "Column 1" : "Start";
+      const index = text.indexOf(label);
+      api.insertBlock(() => ({text, selectFrom: index, selectTo: index + label.length}));
+    },
+    tableDraft(line) {
+      const { state } = view;
+      if (state.readOnly || (line !== undefined && (!Number.isInteger(line) || line < 1 || line > state.doc.lines))) return null;
+      const table = readTable(state, line === undefined ? undefined : state.doc.line(line).from);
+      if (!table || (line !== undefined && state.doc.lineAt(table.from).number !== line)) return null;
+      let model = table;
+      return {
+        get model() { return model; },
+        select(row, column) { model.row = row; model.column = column; },
+        setCell(row, column, text) { model.rows[row].cells[column] = escapeCell(text); },
+        actions: () => tableMenuActions(model),
+        change(op) { model = changeTable(model, op) || model; },
+        apply() {
+          if (view.state.doc !== state.doc || view.state.readOnly) return false;
+          const transaction = tableTransaction(model);
+          if (state.sliceDoc(table.from, table.to) !== transaction.changes.insert) {
+            view.dispatch({ ...transaction, annotations: isolateHistory.of("full") });
+          }
+          return true;
+        },
+      };
     },
     inTable: () => readTable(view.state) !== null,
     onImage: () => imageAt(view.state) !== null,
@@ -547,4 +584,4 @@ function create(parent, options = {}) {
   return api;
 }
 
-window.KladjeEditor = { create, compare: compareView, changedSections };
+window.KladjeEditor = { tableGrid, diagramViewer, create, compare: compareView, changedSections };

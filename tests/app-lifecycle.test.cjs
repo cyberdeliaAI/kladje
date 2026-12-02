@@ -46,6 +46,7 @@ async function app(initial = {}, configure = () => {}, drawImage, platform = "")
   const api = {
     read_preferences({seed}) {nativeSettings = {...seed}; return {revision:prefRevision, values:{...nativeSettings}};},
     set_preference({key,value}) {nativeSettings[key]=value; return {revision:++prefRevision,values:{...nativeSettings}};},
+    watch_document: () => false,
     file_stamp: () => disk.version && {target:disk.path, change:disk.version.digest},
     take_fragment() {}, document_ready() {}, accept_reload() {}, begin_close:()=>true, cancel_close() {},
     diagram_sources: () => [], store_diagrams() {},
@@ -391,6 +392,17 @@ test("automatic conflict detection pauses autosave and keeps each disk version a
   assert.equal(a.text(), "local");
   await a.fire(900);
   assert.ok(a.calls.some(([cmd,args]) => cmd === "recovery_write" && args.draft.content === "local"));
+});
+
+test("a native disk event reloads a clean file without a polling tick", async () => {
+  const a = await app();
+  a.disk.content = "from another editor";
+  a.disk.version = {target:a.disk.path, digest:"notification"};
+  a.events["document-disk-event"]();
+  await a.fire(120);
+  await settle();
+  assert.equal(a.text(), a.disk.content);
+  assert.equal(writes(a), 0);
 });
 
 test("a late edit during automatic reload is retained and the same change is retried", async () => {
@@ -1209,11 +1221,11 @@ test("the formatting bar runs menu actions, opens its menus and can be hidden", 
   assert.equal(menu.hidden, false);
   assert.equal(tables.attrs["aria-expanded"], "true");
   const items = menu.children.filter(i => i.dataset?.action);
-  assert.deepEqual(items.slice(0, 3).map(i => i.dataset.action), ["table", "table_row_above", "table_row"]);
+  assert.deepEqual(items.slice(0, 4).map(i => i.dataset.action), ["table", "table_grid", "table_row_above", "table_row"]);
   // Choosing an item closes the menu and runs the action.
   let added;
   a.view.editTable = op => { added = op; return true; };
-  await menu.handlers.click({target: {closest: () => items[2]}});
+  await menu.handlers.click({target: {closest: () => items[3]}});
   assert.equal(added, "rowBelow");
   assert.equal(menu.hidden, true);
   assert.equal(tables.attrs["aria-expanded"], "false");
@@ -2195,7 +2207,7 @@ test("print keeps a separately themed diagram across native preview and final pa
   a.api.render = ({markdown}) => String(markdown.length);
   const images = [];
   const block = {dataset:{}, isConnected:true, getAttribute:()=>"1:1-3:3", firstElementChild:{textContent:"graph TD"},
-    append(node){images.push(node);}, classList:{add(){},remove(){}},
+    append(node){if (node.className.startsWith("diagram-image")) images.push(node);}, classList:{add(){},remove(){}},
     querySelector(selector){
       if (selector === ".diagram-paper") return images.find(n=>n.className.includes("diagram-paper"));
       if (selector.startsWith("img.diagram-image")) return images.find(n=>n.className==="diagram-image");

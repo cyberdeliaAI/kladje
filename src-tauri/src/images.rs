@@ -43,7 +43,12 @@ fn read_raster_ref(file: &File, limit: usize) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn relative(src: &str) -> Option<PathBuf> {
+pub(crate) fn bundle_image(document: &Path, path: &Path, remaining: usize) -> io::Result<Vec<u8>> {
+    let root = document.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    read_raster(open_relative(root, path)?, remaining.min(IMAGE_LIMIT))
+}
+
+pub(crate) fn relative(src: &str) -> Option<PathBuf> {
     let raw = src.split(['?', '#']).next()?;
     let decoded = percent_decode_str(raw).decode_utf8().ok()?;
     if decoded.is_empty()

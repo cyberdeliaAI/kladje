@@ -1,6 +1,7 @@
 // Kladje — a light, fast Markdown editor.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod disk_watch;
 mod documents;
 #[cfg(any(target_os = "macos", windows))]
 mod editor_context_menu;
@@ -342,6 +343,26 @@ fn file_stamp(
 #[tauri::command(async)]
 fn file_version(path: String) -> Result<Option<storage::Version>, String> {
     storage::version(Path::new(&path))
+}
+
+#[tauri::command(async)]
+fn export_bundle(
+    window: WebviewWindow,
+    docs: Windows<'_>,
+    path: String,
+    markdown: String,
+    expected: Option<storage::Version>,
+) -> Result<storage::Written, String> {
+    let source = lock(&docs)?
+        .get(window.label())?
+        .source_path()
+        .map(Path::to_owned);
+    kladje::bundle::export_bundle(
+        Path::new(&path),
+        &markdown,
+        source.as_deref(),
+        expected.as_ref(),
+    )
 }
 
 #[tauri::command(async)]
@@ -851,6 +872,7 @@ fn quit_vote(
 }
 
 fn remove_window(app: &AppHandle, label: &str) {
+    app.state::<disk_watch::Watches>().remove(label);
     if let Some(docs) = app.try_state::<Mutex<Documents>>() {
         if let Ok(mut windows) = docs.lock() {
             windows.windows.remove(label);
@@ -1174,6 +1196,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
 
     let export = SubmenuBuilder::new(app, "Export")
         .item(&item("export_html", "HTML…", Some("CmdOrCtrl+Shift+E"))?)
+        .item(&item("export_bundle", "Markdown with Images (ZIP)…", None)?)
         .item(&item("export_docx", "Word Document…", None)?)
         .item(&item("export_pdf", "PDF / Print…", Some("CmdOrCtrl+P"))?)
         .build()?;
@@ -1283,6 +1306,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
     let table = SubmenuBuilder::new(app, "Table")
         .item(&item("table", "Insert Table", Some("CmdOrCtrl+Alt+T"))?)
         .separator()
+        .item(&item("table_grid", "Edit Table…", None)?)
         .item(&item("table_row_above", "Add Row Above", None)?)
         .item(&item("table_row", "Add Row Below", None)?)
         .item(&item("table_column_before", "Add Column Before", None)?)
@@ -1333,6 +1357,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
         .item(&callout)
         .separator()
         .item(&table)
+        .item(&item("mermaid", "Insert Mermaid Diagram", None)?)
         .item(&item("insert_image", "Insert Local Image…", None)?)
         .item(&image_size)
         .item(&item("rule", "Horizontal Rule", None)?)
@@ -1545,6 +1570,7 @@ fn main() {
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .manage(disk_watch::Watches::default())
         .manage(AppState {
             renderer: Renderer::new(),
             pending_open: Mutex::new(from_args.collect()),
@@ -1618,6 +1644,7 @@ fn main() {
             read_version,
             clear_versions,
             file_stamp,
+            disk_watch::watch_document,
             file_version,
             recovery_list,
             recovery_claim,
@@ -1628,6 +1655,7 @@ fn main() {
             cancel_close,
             export_html,
             export_docx,
+            export_bundle,
             custom_style,
             insert_image,
             paste_image,

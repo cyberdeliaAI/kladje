@@ -318,6 +318,7 @@ pub fn write_html(
 /// The kinds of file Kladje exports to, each with its own extension.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Format {
+    Bundle,
     Html,
     Word,
 }
@@ -326,6 +327,7 @@ impl Format {
     fn matches(self, path: &std::path::Path) -> bool {
         let ext = path.extension().unwrap_or_default().to_string_lossy();
         match self {
+            Self::Bundle => ext.eq_ignore_ascii_case("zip"),
             Self::Html => ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"),
             Self::Word => ext.eq_ignore_ascii_case("docx"),
         }
@@ -333,6 +335,7 @@ impl Format {
 
     fn name(self) -> &'static str {
         match self {
+            Self::Bundle => "a ZIP",
             Self::Html => "an HTML",
             Self::Word => "a Word",
         }
@@ -365,6 +368,11 @@ pub fn write_export(
             ));
         }
         match format {
+            Format::Bundle => {
+                let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+                zip::ZipArchive::new(file)
+                    .map_err(|_| "The existing file is not a ZIP archive.")?;
+            }
             Format::Html => {
                 crate::fileio::read_text(path)?;
             }
