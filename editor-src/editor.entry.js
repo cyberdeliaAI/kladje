@@ -6,6 +6,7 @@
 import { tableGrid, diagramViewer } from "./preview-tools.mjs";
 import { paragraphFocus, typewriter } from "./writing-modes.mjs";
 import { inlineCodeChange } from "./inline-code.mjs";
+import { activeInlineFormats } from "./inline-format-state.mjs";
 import { changedSections, compareView } from "./compare.mjs";
 import { documentLanguage } from "./markdown-language.mjs";
 import { spreadsheetPaste, urlOverSelection } from "./smart-paste.mjs";
@@ -37,7 +38,7 @@ import {
   redo,
 } from "@codemirror/commands";
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown";
-import { syntaxHighlighting, indentUnit, toggleFold, foldAll, unfoldAll, codeFolding } from "@codemirror/language";
+import { syntaxHighlighting, syntaxTree, indentUnit, toggleFold, foldAll, unfoldAll, codeFolding } from "@codemirror/language";
 import { search, searchKeymap, openSearchPanel, SearchQuery, setSearchQuery, highlightSelectionMatches } from "@codemirror/search";
 import { tags as t, tagHighlighter } from "@lezer/highlight";
 
@@ -71,7 +72,7 @@ const LIST_PATTERNS = {
 };
 
 function create(parent, options = {}) {
-  const { onChange, onSelection, onStatistics, placeholderText = "" } = options;
+  const { onChange, onSelection, onFormatting, onStatistics, placeholderText = "" } = options;
   let cleanDoc = null;
   const layout = new Compartment();
   const input = new Compartment();
@@ -123,6 +124,9 @@ function create(parent, options = {}) {
     EditorView.updateListener.of((update) => {
       if (update.docChanged && onChange) onChange();
       if ((update.selectionSet || update.docChanged) && onSelection) onSelection();
+      if (onFormatting && (update.selectionSet || update.docChanged || syntaxTree(update.startState) !== syntaxTree(update.state))) {
+        onFormatting(activeInlineFormats(update.state));
+      }
       if (onStatistics && update.transactions.some(tr => tr.effects.some(effect => effect.is(counted)))) onStatistics();
     }),
   ];
@@ -188,6 +192,25 @@ function create(parent, options = {}) {
     return true;
   }
 
+  function tableDraft(state, table) {
+    let model = table;
+    return {
+      get model() { return model; },
+      select(row, column) { model.row = row; model.column = column; },
+      setCell(row, column, text) { model.rows[row].cells[column] = escapeCell(text); },
+      actions: () => tableMenuActions(model),
+      change(op) { model = changeTable(model, op) || model; },
+      apply() {
+        if (view.state.doc !== state.doc || view.state.readOnly) return false;
+        const transaction = tableTransaction(model);
+        if (state.sliceDoc(table.from, table.to) !== transaction.changes.insert) {
+          view.dispatch({ ...transaction, annotations: isolateHistory.of("full") });
+        }
+        return true;
+      },
+    };
+  }
+
   const api = {
     setFrozen(frozen) {
       view.dispatch({effects:input.reconfigure(frozen ? [
@@ -212,22 +235,7 @@ function create(parent, options = {}) {
       if (state.readOnly || (line !== undefined && (!Number.isInteger(line) || line < 1 || line > state.doc.lines))) return null;
       const table = readTable(state, line === undefined ? undefined : state.doc.line(line).from);
       if (!table || (line !== undefined && state.doc.lineAt(table.from).number !== line)) return null;
-      let model = table;
-      return {
-        get model() { return model; },
-        select(row, column) { model.row = row; model.column = column; },
-        setCell(row, column, text) { model.rows[row].cells[column] = escapeCell(text); },
-        actions: () => tableMenuActions(model),
-        change(op) { model = changeTable(model, op) || model; },
-        apply() {
-          if (view.state.doc !== state.doc || view.state.readOnly) return false;
-          const transaction = tableTransaction(model);
-          if (state.sliceDoc(table.from, table.to) !== transaction.changes.insert) {
-            view.dispatch({ ...transaction, annotations: isolateHistory.of("full") });
-          }
-          return true;
-        },
-      };
+      return tableDraft(state, table);
     },
     inTable: () => readTable(view.state) !== null,
     onImage: () => imageAt(view.state) !== null,
@@ -240,7 +248,7 @@ function create(parent, options = {}) {
       const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
       if (position === null) return null;
       const table = readTable(state, position);
-      const tableCommands = table ? tableMenuActions(table) : null;
+      const tableCommands = table ? ["edit", "format", ...tableMenuActions(table)] : null;
       const image = imageAt(state, position);
       const imageCommands = image ? imageMenuActions(image) : null;
       const insideSelection = state.selection.ranges.some(range =>
@@ -256,9 +264,9 @@ function create(parent, options = {}) {
           return true;
         },
         chooseTable(op) {
-          if (isCurrent() && tableCommands?.includes(op)) {
-            editTable(op, undefined, position);
-          }
+          if (!isCurrent() || !tableCommands?.includes(op)) return;
+          if (op === "edit") return tableDraft(state, table);
+          editTable(op, undefined, position);
         },
         chooseImage(command) {
           if (isCurrent() && imageCommands?.includes(command)) sizeImage(command, position);
@@ -341,6 +349,7 @@ function create(parent, options = {}) {
       view.dispatch({effects: layout.reconfigure(layoutExtensions)});
       cleanDoc = view.state.doc;
       view.scrollDOM.scrollTop = 0;
+      onFormatting?.(activeInlineFormats(view.state));
     },
 
     /** Replace the content as an ordinary (undoable) edit. */

@@ -158,7 +158,7 @@ Choose **File → Compare with Disk** to see your text and the saved file side b
 
 ## Writing shortcuts
 
-The formatting bar along the bottom of the source has headings, a task, lists and callouts, bold, italic, highlight, link, table and image, and more under the last button. Arrow keys move along the bar; the Up arrow opens a button's menu. Hide it with **View → Formatting Bar** (⌥⌘B) or in **Settings**.
+The formatting bar along the bottom of the source has headings, a task, lists and callouts, bold, italic, highlight, link, table and image, and more under the last button. Bold, italic, strikethrough and inline code show as active when they apply at the cursor or throughout the selection. Arrow keys move along the bar; the Up arrow opens a button's menu. Hide it with **View → Formatting Bar** (⌥⌘B) or in **Settings**.
 
 **Format** also inserts a footnote (⌥⌘F), which takes the next free number and starts its text at the end of the document, a callout, inline or block math, and today's date. **Format → Table of Contents** inserts a list of links to the headings between `<!-- toc -->` and `<!-- tocstop -->`. Choose it again to bring the list up to date; other Markdown tools recognize the same markers. **File → Version History…** lists earlier saved versions of the document. Choose one to compare it with the window, then **Restore This Version** to bring its text back; Undo reverses that and nothing is saved until you save. Kladje keeps these versions in its own folder, never beside your files, and **Settings → General** turns them off or removes them all. **File → Rename…**, **Move To…** and **Duplicate** work on the open document. Rename and Move To never replace another file and keep unsaved edits in the window; Duplicate opens a copy of the text as it is now.
 
@@ -168,7 +168,7 @@ Type `/table` or `/mermaid` on its own line and press Tab to insert a starter bl
 
 Use **View → Show Preview Buttons** to show or hide **Edit Table…** and **Enlarge diagram…** above tables and diagrams. The same switch is in **Settings → Preview**.
 
-Choose **Edit Table…** above a preview table or from **Format → Table** with the cursor in a table. Tab between cells, or use the Row and Column menus to add, move or delete them. **Apply** writes the grid back as aligned Markdown in a single undo step. **Cancel** discards your changes.
+Choose **Edit Table…** above a preview table or from **Format → Table** with the cursor in a table. Tab between cells, or use the Row and Column menus to add, move or delete them. **Apply** writes the grid back as aligned Markdown in a single undo step. **Cancel** discards your changes. You can also right-click a table in the source and choose **Table → Edit Table…** or **Table → Tidy Table**.
 
 Use Tab and Shift-Tab to select adjacent GFM table cells. **Format → Table** adds rows above or below and columns before or after the cursor, moves a row, aligns a column, deletes a row or column, and **Tidy Table** pads the columns so the source lines up. Choose **Format → Fold or Unfold at Cursor** on a heading, or **Fold All** and **Unfold All**. **⌘E** opens Find with the current selection; **⌘⇧C** toggles inline code. Fenced JavaScript, TypeScript, HTML and CSS have editor syntax colors. A closed initial frontmatter block stays in the file and is excluded from the prose word total.
 

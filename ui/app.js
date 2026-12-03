@@ -582,9 +582,25 @@
 
   // ---------------------------------------------------------------- editor
 
+  const inlineToggles = new Set(["bold", "italic", "strike", "code"]);
+  const formatBar = $("format-bar"), formatMenu = $("format-menu");
+  const inlineButtons = new Map();
+  let activeFormats = new Set();
+  function updateFormatState(formats) {
+    if (formats.size === activeFormats.size && [...formats].every(format => activeFormats.has(format))) return;
+    activeFormats = formats;
+    for (const [action, button] of inlineButtons) {
+      button.setAttribute("aria-pressed", String(formats.has(action)));
+    }
+    for (const item of formatMenu.querySelectorAll("[role=menuitemcheckbox]")) {
+      item.setAttribute("aria-checked", String(formats.has(item.dataset.action)));
+    }
+  }
+
   const editor = window.KladjeEditor.create(els.editorPane, {
     placeholderText: "Start writing…",
     onChange: onDocumentChanged,
+    onFormatting: updateFormatState,
     onSelection: () => {
       schedule("stats", updateStats, 60);
       if (sidebarOpen) schedule("outlineFollow", followOutline, 120);
@@ -659,7 +675,6 @@
     ["table", "Table", "menu"], ["image", "Insert Local Image", "insert_image"], ["more", "More Formatting", "menu"],
   ];
   const keyLabel = glyphs(onMac);
-  const formatBar = $("format-bar"), formatMenu = $("format-menu");
   function svgIcon(markup) {
     const icon = document.createElementNS ? document.createElementNS("http://www.w3.org/2000/svg", "svg") : document.createElement("svg");
     icon.setAttribute("viewBox", "0 0 16 16");
@@ -685,7 +700,13 @@
       button.setAttribute("aria-haspopup", "menu");
       button.setAttribute("aria-expanded", "false");
       button.dataset.menu = name;
-    } else button.dataset.action = action;
+    } else {
+      button.dataset.action = action;
+      if (inlineToggles.has(action)) {
+        inlineButtons.set(action, button);
+        button.setAttribute("aria-pressed", String(activeFormats.has(action)));
+      }
+    }
     button.append(svgIcon(FORMAT_ICONS[name]));
     if (action === "menu" && name !== "more") button.classList.add("has-menu");
     return button;
@@ -721,7 +742,10 @@
       const item = document.createElement("button");
       item.type = "button";
       item.tabIndex = -1;
-      item.setAttribute("role", "menuitem");
+      if (inlineToggles.has(action)) {
+        item.setAttribute("role", "menuitemcheckbox");
+        item.setAttribute("aria-checked", String(activeFormats.has(action)));
+      } else item.setAttribute("role", "menuitem");
       item.dataset.action = action;
       const name = document.createElement("span");
       name.textContent = action === "format_bar" ? label : label;
@@ -739,7 +763,7 @@
     const at = opener.getBoundingClientRect?.() || {left: 0};
     const width = formatMenu.offsetWidth || 0;
     formatMenu.style.left = Math.max(8, Math.min(at.left - pane.left, pane.width - width - 8)) + "px";
-    if (focusFirst) formatMenu.querySelector("[role=menuitem]")?.focus();
+    if (focusFirst) formatMenu.querySelector("button")?.focus();
   }
   const keepEditorFocus = event => { if (event.target.closest?.("button")) event.preventDefault(); };
   formatBar.addEventListener("mousedown", keepEditorFocus);
@@ -771,13 +795,13 @@
     }
   });
   formatMenu.addEventListener("click", event => {
-    const item = event.target.closest?.("[role=menuitem]");
+    const item = event.target.closest?.("button");
     if (!item) return;
     closeFormatMenu();
     return runAction(item.dataset.action);
   });
   formatMenu.addEventListener("keydown", event => {
-    const items = Array.from(formatMenu.querySelectorAll("[role=menuitem]"));
+    const items = Array.from(formatMenu.querySelectorAll("button"));
     const index = items.indexOf(document.activeElement);
     const move = {ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1}[event.key];
     if (move !== undefined) {
@@ -1273,6 +1297,9 @@
     if (closing || initializing || modalOpen()) return;
     const table = editor.tableDraft(line);
     if (!table) return notify("Place the cursor inside a Markdown table.");
+    showTableGrid(table);
+  }
+  function showTableGrid(table) {
     const snapshot = session.snapshot();
     openGrid ||= window.KladjeEditor.tableGrid($);
     openGrid(table, () => !closing && session.isCurrent(snapshot));
@@ -3226,8 +3253,10 @@
         const { menu } = editorMenu;
         editorMenu = null;
         if (initializing || closing || modalOpen()) return;
-        if (scope === "table") menu.chooseTable(command);
-        else if (scope === "image") menu.chooseImage(command);
+        if (scope === "table") {
+          const draft = menu.chooseTable(command);
+          if (draft) showTableGrid(draft);
+        } else if (scope === "image") menu.chooseImage(command);
         else if ((EDITING.has(command) || command === "insert_image") && menu.restoreSelection()) {
           runAction(command);
         }
