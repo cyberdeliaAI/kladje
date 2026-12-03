@@ -107,7 +107,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         phase: Phase::Idle,
         error,
         prepared: None,
-        blocked: None,
+        blocked: updates::standalone_update_notice(),
         cancel: Arc::new(AtomicBool::new(false)),
     };
     if state.error.is_some() {
@@ -263,6 +263,9 @@ pub fn download(app: &AppHandle) -> Result<(), String> {
         let mut updates = lock(app)?;
         if updates.phase != Phase::Idle {
             return Ok(());
+        }
+        if let Some(reason) = &updates.blocked {
+            return Err(reason.clone());
         }
         let version = updates
             .available()

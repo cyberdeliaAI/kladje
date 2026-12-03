@@ -430,6 +430,16 @@ impl Cache {
 
 // ---------------------------------------------------------------- installation
 
+/// The Windows ZIP includes this guide beside the executable. That copy
+/// checks for releases but updates by extracting a new ZIP.
+pub fn standalone_update_notice() -> Option<String> {
+    #[cfg(windows)]
+    if std::env::current_exe().is_ok_and(|exe| exe.with_file_name("README-ZIP.txt").is_file()) {
+        return Some("Download and extract the new Windows ZIP to update this copy.".into());
+    }
+    None
+}
+
 /// This copy of Kladje, as far as an update can replace it.
 #[derive(Debug)]
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
