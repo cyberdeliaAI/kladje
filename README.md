@@ -17,11 +17,13 @@ Kladje works offline. Save with **⌘S** or turn on automatic saving. If another
 
 ## Updates
 
-Once a day, Kladje asks GitHub whether a newer version exists. The request says nothing about your documents or settings. Turn the check off in **Settings → Updates**, or choose **Check for Updates…** in the Kladje menu (the Help menu on Windows) to check yourself. On macOS and Windows, Kladje downloads the update and checks it against the checksum GitHub published. On macOS it also confirms Kladje’s Developer ID signature and Apple’s notarization. **Install and Restart** first asks about unsaved changes in every window.
+Once a day, Kladje asks GitHub whether a newer version exists. The request says nothing about your documents or settings. Turn the check off in **Settings → Updates**, or choose **Check for Updates…** in the Kladje menu (the Help menu on Windows) to check yourself. For the installed app, Kladje downloads the update and checks it against the checksum GitHub published. On macOS it also confirms Kladje’s Developer ID signature and Apple’s notarization. **Install and Restart** first asks about unsaved changes in every window.
+
+The Windows ZIP edition shows **Download from GitHub** when an update is available. Close Kladje, extract the new ZIP and start `Kladje.exe` from the new folder.
 
 ## Availability
 
-The preview targets Apple silicon and Intel Macs, and Windows PCs with an x64 processor. See [Releases](https://github.com/cyberdeliaAI/kladje/releases) for installers.
+The preview targets Apple silicon and Intel Macs, and Windows PCs with an x64 processor. On Windows, choose the installer or extract the ZIP and open `Kladje.exe`. The ZIP requires Microsoft Edge WebView2. See [Releases](https://github.com/cyberdeliaAI/kladje/releases) for downloads.
 
 On a Mac with [Homebrew](https://brew.sh/), install Kladje with:
 
