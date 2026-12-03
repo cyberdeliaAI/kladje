@@ -19,7 +19,7 @@ async function app(initial = {}, configure = () => {}, drawImage, platform = "")
   const disk = { path: "/notes/a.md", content: "original", version: { target: "/notes/a.md", digest: "a" } };
   const format = { encoding: "utf8", eol: "lf" };
   disk.format = format;
-  let text = "", change;
+  let text = "", change, formatChanged;
   const element = () => ({
     scrollTop: 0, scrollHeight: 100, clientHeight: 100, children: [], childNodes: [], dataset: {}, style: { setProperty() {} },
     classList: (() => { const set = new Set(); return { add: (...c) => c.forEach(x => set.add(x)), remove: (...c) => c.forEach(x => set.delete(x)),
@@ -86,7 +86,7 @@ async function app(initial = {}, configure = () => {}, drawImage, platform = "")
   let nextTimer = 0;
   const nativeWindow = { label:"main", setTitle: async () => {}, onCloseRequested: cb => { events.close = cb; }, destroy: async () => { calls.push(["destroy"]); } };
   const win = {
-    KladjeEditor: { create(_, options) { change = options.onChange; return view; },
+    KladjeEditor: { create(_, options) { change = options.onChange; formatChanged = options.onFormatting; return view; },
       // Stands in for the bundled comparison. Line-based, which is enough for these flows.
       changedSections(mine, disk) {
         const a = mine.split("\n"), b = disk.split("\n");
@@ -141,8 +141,37 @@ async function app(initial = {}, configure = () => {}, drawImage, platform = "")
     return entry[1].fn();
   }
   const pending = delay => [...pendingTimers.values()].some(timer => timer.fn.name !== "pollDisk" && timer.delay === delay);
-  return { settings: () => nativeSettings, comparisons, children, history:()=>history, disk, api, calls, dialog, events, get, values, fire, pending, hooks, clock, rendered, view, editorMenu: win.kladjeEditorMenu, pollDisk: () => fire(null,"pollDisk"), menu: id => events.menu({payload: id}), edit: v => view.replaceText(v), text: view.getText };
+  return { settings: () => nativeSettings, comparisons, children, history:()=>history, disk, api, calls, dialog, events, get, values, fire, pending, hooks, clock, rendered, view, format: (...active) => formatChanged(new Set(active)), editorMenu: win.kladjeEditorMenu, pollDisk: () => fire(null,"pollDisk"), menu: id => events.menu({payload: id}), edit: v => view.replaceText(v), text: view.getText };
 }
+
+test("View and Settings share the preview buttons preference across windows and restarts", async () => {
+  const a = await app();
+  const check = async (window, visible) => {
+    await new Promise(setImmediate);
+    assert.equal(window.get("pref-preview-buttons").checked, visible);
+    assert.equal(window.get("preview").dataset.previewButtons, String(visible));
+    const checks = window.calls.findLast(([cmd]) => cmd === "set_menu_checks")[1].checked;
+    assert.equal(checks.includes("preview_buttons"), visible);
+  };
+  await check(a, true);
+  await a.menu("preview_buttons");
+  await check(a, false);
+  assert.equal(a.settings().previewButtons, false);
+
+  const reopened = await app({}, ({ api }) => {
+    const read = api.read_preferences;
+    api.read_preferences = () => read({seed: a.settings()});
+  });
+  await check(reopened, false);
+  reopened.get("pref-preview-buttons").checked = true;
+  reopened.get("pref-preview-buttons").handlers.change();
+  await check(reopened, true);
+  assert.equal(reopened.settings().previewButtons, true);
+
+  const snapshot = a.api.set_preference({key: "previewButtons", value: true});
+  a.events["preferences-changed"]({payload: snapshot});
+  await check(a, true);
+});
 
 test("actual Save and Quit wait for outstanding I/O and retain later edits", async () => {
   const a = await app(), started = gate(), finish = gate();
@@ -1117,7 +1146,7 @@ test("Windows offers Markdown commands without cancelling the webview's context 
   const executed = [];
   a.view.setHeading = level => executed.push(level);
   a.view.contextMenuAt = ({target}) => target === "preview" ? null : {
-    tableCommands: target === "table" ? ["moveDown"] : null,
+    tableCommands: target === "table" ? ["edit", "format", "moveDown"] : null,
     imageCommands: target === "image" ? ["image_size_50", "image_size_original"] : null,
     restoreSelection() { executed.push("selection"); return true; },
     chooseTable(command) { executed.push(command); },
@@ -1135,14 +1164,15 @@ test("Windows offers Markdown commands without cancelling the webview's context 
   assert.equal(paragraph.imageCommands, null);
   a.editorMenu.choose(paragraph.id, "h2", "");
   const table = menuAt("table");
-  assert.deepEqual(table.tableCommands, ["moveDown"]);
+  assert.deepEqual(table.tableCommands, ["edit", "format", "moveDown"]);
   a.editorMenu.choose(paragraph.id, "h3", "");
   a.editorMenu.choose(table.id, "moveDown", "table");
+  a.editorMenu.choose(menuAt("table").id, "format", "table");
   const image = menuAt("image");
   assert.deepEqual(image.imageCommands, ["image_size_50", "image_size_original"]);
   a.editorMenu.choose(image.id, "image_size_50", "image");
   assert.equal(menuAt("preview"), null);
-  assert.deepEqual(executed, ["selection", 2, "moveDown", "image_size_50"]);
+  assert.deepEqual(executed, ["selection", 2, "moveDown", "format", "image_size_50"]);
 });
 
 test("the command palette lists menu commands, finds them by name or menu and runs one", async () => {
@@ -1214,7 +1244,20 @@ test("the formatting bar runs menu actions, opens its menus and can be hidden", 
   let bold = 0;
   a.view.toggleWrap = marker => { if (marker === "**") bold++; };
   const press = button => bar.handlers.click({detail: 1, target: {closest: () => button}});
-  await press(bar.children.find(b => b.dataset?.action === "bold"));
+  const boldButton = bar.children.find(b => b.dataset?.action === "bold");
+  const italicButton = bar.children.find(b => b.dataset?.action === "italic");
+  assert.equal(boldButton.attrs["aria-pressed"], "false");
+  a.format("bold", "code");
+  assert.equal(boldButton.attrs["aria-pressed"], "true");
+  assert.equal(italicButton.attrs["aria-pressed"], "false");
+  await press(bar.children.find(b => b.dataset?.menu === "more"));
+  const codeItem = menu.children.find(b => b.dataset?.action === "code");
+  assert.equal(codeItem.attrs.role, "menuitemcheckbox");
+  assert.equal(codeItem.attrs["aria-checked"], "true");
+  a.format("italic");
+  assert.equal(boldButton.attrs["aria-pressed"], "false");
+  assert.equal(italicButton.attrs["aria-pressed"], "true");
+  await press(boldButton);
   assert.equal(bold, 1);
   const tables = bar.children.find(b => b.dataset?.menu === "table");
   await press(tables);

@@ -432,7 +432,9 @@ dialog { width: min(28rem, 90vw); max-height: 90vh; overflow: auto; color: var(-
 #diagram-scale { min-width: 3.2em; text-align: center; }
 #preview .preview-action { user-select: none; font: 500 .78rem system-ui; color: var(--text-muted); background: var(--bg-chrome); border: 1px solid var(--border); border-radius: 5px; padding: .2rem .55rem; cursor: pointer; }
 #preview caption { text-align: end; }
-#preview .diagram-drawn .preview-action { display: block; margin: .45rem 0 0 auto; }
+#preview .diagram-drawn .preview-action { display: block; margin: 0 0 .45rem auto; }
+#preview[data-preview-buttons="false"] table[data-kladje-table] > caption,
+#preview[data-preview-buttons="false"] .diagram-drawn .preview-action { display: none; }
 @media print { .preview-action { display: none !important; } }
 dialog::backdrop { background: #0005; }
 dialog h2 { font-size: 1.2rem; margin: 0 0 .65rem; }
@@ -707,6 +709,7 @@ dialog button { font: inherit; padding: .3rem .65rem; }
   opacity: .7;
 }
 #format-bar button:hover, #format-bar button[aria-expanded="true"] { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+#format-bar button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
 #format-bar button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 #format-bar svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
 .format-separator { width: 1px; height: 18px; margin: 0 4px; background: var(--border); }
@@ -740,6 +743,7 @@ dialog button { font: inherit; padding: .3rem .65rem; }
   cursor: default;
 }
 #format-menu button:hover, #format-menu button:focus { background: var(--accent-soft); outline: none; }
+#format-menu button[aria-checked="true"] { color: var(--accent); background: var(--accent-soft); }
 #format-menu kbd { font: 12px var(--sans); color: var(--text-faint); }
 .format-menu-separator { height: 1px; margin: 4px 8px; background: var(--border); }
 @media print { #format-bar, #format-menu { display: none !important; } }

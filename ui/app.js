@@ -81,6 +81,7 @@
   }
   if (!["auto", "light", "dark"].includes(themeSetting)) themeSetting = "auto";
   let syncEnabled = storedFlag("sync", true);
+  let previewButtons = storedFlag("previewButtons", true);
   let gutter = storedFlag("gutter", false), wrap = storedFlag("wrap", true), measure = storedFlag("measure", true);
   const settings = $("settings");
   const writing = {pairing:true, linkPaste:true, htmlPaste:false, tablePaste:false, confirmImage:true, readingTime:false, focusParagraph:false, typewriter:false, lineBreaks:true, darkExport:false, pageNumbers:false, formatBar:true, autoUpdate:true, keepVersions:true};
@@ -119,6 +120,16 @@
     applyWritingModes();
     syncChecks();
   }
+  function applyPreviewButtons() {
+    els.preview.dataset.previewButtons = String(previewButtons);
+    anchors = null;
+  }
+  function setPreviewButtons(visible) {
+    previewButtons = visible;
+    store.set("previewButtons", visible);
+    applyPreviewButtons();
+    syncChecks();
+  }
   let sidebarOpen = false;
   // Writing to the original file without being asked is opt-in. A save that
   // fails or needs a decision pauses it until an explicit Save settles things.
@@ -134,7 +145,7 @@
   let checkUpdate = Promise.resolve();
   function syncChecks() {
     const checked = ["view_" + viewMode, "theme_" + themeSetting];
-    for (const [id, enabled] of Object.entries({sync_scroll:syncEnabled, gutter, wrap, measure, document_outline:sidebarOpen, format_bar:writing.formatBar, focus_mode:writing.focusParagraph})) {
+    for (const [id, enabled] of Object.entries({sync_scroll:syncEnabled, gutter, wrap, measure, document_outline:sidebarOpen, format_bar:writing.formatBar, preview_buttons:previewButtons, focus_mode:writing.focusParagraph})) {
       if (enabled) checked.push(id);
     }
     $("outline-toggle").setAttribute("aria-pressed", String(sidebarOpen));
@@ -143,7 +154,7 @@
   }
   // The settings window shows preferences that also live in the View menu.
   function syncSettings() {
-    for (const [id, on] of Object.entries({"pref-gutter": gutter, "pref-wrap": wrap, "pref-measure": measure, "pref-sync": syncEnabled, formatBar: writing.formatBar})) {
+    for (const [id, on] of Object.entries({"pref-gutter": gutter, "pref-wrap": wrap, "pref-measure": measure, "pref-sync": syncEnabled, "pref-preview-buttons": previewButtons, formatBar: writing.formatBar})) {
       $(id).checked = on;
     }
     for (const radio of settings.querySelectorAll('input[name="theme"]')) radio.checked = radio.value === themeSetting;
@@ -233,6 +244,7 @@
       else if (key === "view") setView(store.get(key, "split"));
       else if (key === "zoom") setZoom(store.get(key, 1));
       else if (key === "split") setSplit(store.get(key, 50));
+      else if (key === "previewButtons") setPreviewButtons(storedFlag(key, true));
       else if (key === "sync") { syncEnabled = storedFlag(key, true); syncChecks(); }
       else if (["gutter","wrap","measure"].includes(key)) {
         gutter = storedFlag("gutter", false);
@@ -570,9 +582,25 @@
 
   // ---------------------------------------------------------------- editor
 
+  const inlineToggles = new Set(["bold", "italic", "strike", "code"]);
+  const formatBar = $("format-bar"), formatMenu = $("format-menu");
+  const inlineButtons = new Map();
+  let activeFormats = new Set();
+  function updateFormatState(formats) {
+    if (formats.size === activeFormats.size && [...formats].every(format => activeFormats.has(format))) return;
+    activeFormats = formats;
+    for (const [action, button] of inlineButtons) {
+      button.setAttribute("aria-pressed", String(formats.has(action)));
+    }
+    for (const item of formatMenu.querySelectorAll("[role=menuitemcheckbox]")) {
+      item.setAttribute("aria-checked", String(formats.has(item.dataset.action)));
+    }
+  }
+
   const editor = window.KladjeEditor.create(els.editorPane, {
     placeholderText: "Start writing…",
     onChange: onDocumentChanged,
+    onFormatting: updateFormatState,
     onSelection: () => {
       schedule("stats", updateStats, 60);
       if (sidebarOpen) schedule("outlineFollow", followOutline, 120);
@@ -647,7 +675,6 @@
     ["table", "Table", "menu"], ["image", "Insert Local Image", "insert_image"], ["more", "More Formatting", "menu"],
   ];
   const keyLabel = glyphs(onMac);
-  const formatBar = $("format-bar"), formatMenu = $("format-menu");
   function svgIcon(markup) {
     const icon = document.createElementNS ? document.createElementNS("http://www.w3.org/2000/svg", "svg") : document.createElement("svg");
     icon.setAttribute("viewBox", "0 0 16 16");
@@ -673,7 +700,13 @@
       button.setAttribute("aria-haspopup", "menu");
       button.setAttribute("aria-expanded", "false");
       button.dataset.menu = name;
-    } else button.dataset.action = action;
+    } else {
+      button.dataset.action = action;
+      if (inlineToggles.has(action)) {
+        inlineButtons.set(action, button);
+        button.setAttribute("aria-pressed", String(activeFormats.has(action)));
+      }
+    }
     button.append(svgIcon(FORMAT_ICONS[name]));
     if (action === "menu" && name !== "more") button.classList.add("has-menu");
     return button;
@@ -709,7 +742,10 @@
       const item = document.createElement("button");
       item.type = "button";
       item.tabIndex = -1;
-      item.setAttribute("role", "menuitem");
+      if (inlineToggles.has(action)) {
+        item.setAttribute("role", "menuitemcheckbox");
+        item.setAttribute("aria-checked", String(activeFormats.has(action)));
+      } else item.setAttribute("role", "menuitem");
       item.dataset.action = action;
       const name = document.createElement("span");
       name.textContent = action === "format_bar" ? label : label;
@@ -727,7 +763,7 @@
     const at = opener.getBoundingClientRect?.() || {left: 0};
     const width = formatMenu.offsetWidth || 0;
     formatMenu.style.left = Math.max(8, Math.min(at.left - pane.left, pane.width - width - 8)) + "px";
-    if (focusFirst) formatMenu.querySelector("[role=menuitem]")?.focus();
+    if (focusFirst) formatMenu.querySelector("button")?.focus();
   }
   const keepEditorFocus = event => { if (event.target.closest?.("button")) event.preventDefault(); };
   formatBar.addEventListener("mousedown", keepEditorFocus);
@@ -759,13 +795,13 @@
     }
   });
   formatMenu.addEventListener("click", event => {
-    const item = event.target.closest?.("[role=menuitem]");
+    const item = event.target.closest?.("button");
     if (!item) return;
     closeFormatMenu();
     return runAction(item.dataset.action);
   });
   formatMenu.addEventListener("keydown", event => {
-    const items = Array.from(formatMenu.querySelectorAll("[role=menuitem]"));
+    const items = Array.from(formatMenu.querySelectorAll("button"));
     const index = items.indexOf(document.activeElement);
     const move = {ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1}[event.key];
     if (move !== undefined) {
@@ -1261,6 +1297,9 @@
     if (closing || initializing || modalOpen()) return;
     const table = editor.tableDraft(line);
     if (!table) return notify("Place the cursor inside a Markdown table.");
+    showTableGrid(table);
+  }
+  function showTableGrid(table) {
     const snapshot = session.snapshot();
     openGrid ||= window.KladjeEditor.tableGrid($);
     openGrid(table, () => !closing && session.isCurrent(snapshot));
@@ -1390,6 +1429,11 @@
     if (!image) {
       image = document.createElement("img");
       image.className = "diagram-image";
+      block.append(previewButton("Enlarge diagram…", () => {
+        if (modalOpen() || image.classList.contains("stale")) return;
+        openDiagram ||= window.KladjeEditor.diagramViewer($);
+        openDiagram({ src: image.src, alt: image.alt, width: Number(image.getAttribute("width")), height: Number(image.getAttribute("height")) });
+      }));
       block.append(image);
     }
     const kind = block.firstElementChild.textContent.trim().split(/\s/)[0];
@@ -1397,13 +1441,7 @@
     image.width = drawn.width;
     image.height = drawn.height;
     image.src = drawn.src;
-    if (!block.querySelector(".preview-action")) {
-      block.append(previewButton("Enlarge diagram…", () => {
-        if (modalOpen() || image.classList.contains("stale")) return;
-        openDiagram ||= window.KladjeEditor.diagramViewer($);
-        openDiagram({ src: image.src, alt: image.alt, width: Number(image.getAttribute("width")), height: Number(image.getAttribute("height")) });
-      }));
-    }
+
     block.classList.add("diagram-drawn");
     return image;
   }
@@ -2861,7 +2899,8 @@
   }
   // These mirror View menu items; each runs the menu's own toggle when it differs.
   for (const [id, action, current] of [["pref-gutter", "gutter", () => gutter], ["pref-wrap", "wrap", () => wrap],
-    ["pref-measure", "measure", () => measure], ["pref-sync", "sync_scroll", () => syncEnabled]]) {
+    ["pref-measure", "measure", () => measure], ["pref-sync", "sync_scroll", () => syncEnabled],
+    ["pref-preview-buttons", "preview_buttons", () => previewButtons]]) {
     $(id).addEventListener("change", () => { if ($(id).checked !== current()) actions[action](); });
   }
   settings.addEventListener("change", event => {
@@ -3038,6 +3077,7 @@
       openSettings("updates");
       return invoke("check_updates");
     },
+    preview_buttons: () => setPreviewButtons(!previewButtons),
     format_bar: () => {
       writing.formatBar = !writing.formatBar;
       store.set("formatBar", writing.formatBar);
@@ -3213,8 +3253,10 @@
         const { menu } = editorMenu;
         editorMenu = null;
         if (initializing || closing || modalOpen()) return;
-        if (scope === "table") menu.chooseTable(command);
-        else if (scope === "image") menu.chooseImage(command);
+        if (scope === "table") {
+          const draft = menu.chooseTable(command);
+          if (draft) showTableGrid(draft);
+        } else if (scope === "image") menu.chooseImage(command);
         else if ((EDITING.has(command) || command === "insert_image") && menu.restoreSelection()) {
           runAction(command);
         }
@@ -3255,6 +3297,7 @@
     editor.setPairing(writing.pairing);
     applyWritingModes();
     applyFormatBar();
+    applyPreviewButtons();
     els.app.dataset.editorFont = editorFont;
     setZoom(zoom);
     const split = store.get("split", 50);

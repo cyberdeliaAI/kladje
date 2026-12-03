@@ -18,6 +18,7 @@ fn allowed(key: &str, value: &Value) -> bool {
             path.is_empty() || (path.len() < 4096 && path.to_ascii_lowercase().ends_with(".css"))
         }),
         "split" => value.as_f64().is_some_and(|x| (0.0..=100.).contains(&x)),
+        "previewButtons" => value.is_boolean(),
         "sync" | "gutter" | "wrap" | "measure" | "autosave" | "pairing" | "linkPaste"
         | "htmlPaste" | "tablePaste" | "confirmImage" | "readingTime" | "focusParagraph"
         | "typewriter" | "lineBreaks" | "formatBar" | "darkExport" | "pageNumbers"

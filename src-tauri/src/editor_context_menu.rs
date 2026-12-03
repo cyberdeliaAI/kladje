@@ -59,6 +59,7 @@ const INSERT_ITEMS: &[&[(&str, &str)]] = &[
 ];
 
 const TABLE_ITEMS: &[&[(&str, &str)]] = &[
+    &[("edit", "Edit Table…"), ("format", "Tidy Table")],
     &[("rowAbove", "Add Row Above"), ("rowBelow", "Add Row Below")],
     &[
         ("columnBefore", "Add Column Before"),
@@ -87,7 +88,7 @@ const IMAGE_ITEMS: &[&[(&str, &str)]] = &[
 ];
 
 /// Where a submenu applies. Table and image commands act on the clicked
-/// place and are enabled only when they would change something there.
+/// place and are enabled when they apply there.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scope {
     Text,
