@@ -1430,6 +1430,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
             "Formatting Bar",
             Some("CmdOrCtrl+Alt+B"),
         )?)
+        .item(&check("preview_buttons", "Show Preview Buttons", None)?)
         .item(&check("sync_scroll", "Synchronize Scrolling", None)?)
         .item(&check("gutter", "Line Numbers", None)?)
         .item(&check("wrap", "Wrap Long Lines", None)?)

@@ -432,7 +432,9 @@ dialog { width: min(28rem, 90vw); max-height: 90vh; overflow: auto; color: var(-
 #diagram-scale { min-width: 3.2em; text-align: center; }
 #preview .preview-action { user-select: none; font: 500 .78rem system-ui; color: var(--text-muted); background: var(--bg-chrome); border: 1px solid var(--border); border-radius: 5px; padding: .2rem .55rem; cursor: pointer; }
 #preview caption { text-align: end; }
-#preview .diagram-drawn .preview-action { display: block; margin: .45rem 0 0 auto; }
+#preview .diagram-drawn .preview-action { display: block; margin: 0 0 .45rem auto; }
+#preview[data-preview-buttons="false"] table[data-kladje-table] > caption,
+#preview[data-preview-buttons="false"] .diagram-drawn .preview-action { display: none; }
 @media print { .preview-action { display: none !important; } }
 dialog::backdrop { background: #0005; }
 dialog h2 { font-size: 1.2rem; margin: 0 0 .65rem; }

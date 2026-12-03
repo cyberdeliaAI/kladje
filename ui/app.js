@@ -81,6 +81,7 @@
   }
   if (!["auto", "light", "dark"].includes(themeSetting)) themeSetting = "auto";
   let syncEnabled = storedFlag("sync", true);
+  let previewButtons = storedFlag("previewButtons", true);
   let gutter = storedFlag("gutter", false), wrap = storedFlag("wrap", true), measure = storedFlag("measure", true);
   const settings = $("settings");
   const writing = {pairing:true, linkPaste:true, htmlPaste:false, tablePaste:false, confirmImage:true, readingTime:false, focusParagraph:false, typewriter:false, lineBreaks:true, darkExport:false, pageNumbers:false, formatBar:true, autoUpdate:true, keepVersions:true};
@@ -119,6 +120,16 @@
     applyWritingModes();
     syncChecks();
   }
+  function applyPreviewButtons() {
+    els.preview.dataset.previewButtons = String(previewButtons);
+    anchors = null;
+  }
+  function setPreviewButtons(visible) {
+    previewButtons = visible;
+    store.set("previewButtons", visible);
+    applyPreviewButtons();
+    syncChecks();
+  }
   let sidebarOpen = false;
   // Writing to the original file without being asked is opt-in. A save that
   // fails or needs a decision pauses it until an explicit Save settles things.
@@ -134,7 +145,7 @@
   let checkUpdate = Promise.resolve();
   function syncChecks() {
     const checked = ["view_" + viewMode, "theme_" + themeSetting];
-    for (const [id, enabled] of Object.entries({sync_scroll:syncEnabled, gutter, wrap, measure, document_outline:sidebarOpen, format_bar:writing.formatBar, focus_mode:writing.focusParagraph})) {
+    for (const [id, enabled] of Object.entries({sync_scroll:syncEnabled, gutter, wrap, measure, document_outline:sidebarOpen, format_bar:writing.formatBar, preview_buttons:previewButtons, focus_mode:writing.focusParagraph})) {
       if (enabled) checked.push(id);
     }
     $("outline-toggle").setAttribute("aria-pressed", String(sidebarOpen));
@@ -143,7 +154,7 @@
   }
   // The settings window shows preferences that also live in the View menu.
   function syncSettings() {
-    for (const [id, on] of Object.entries({"pref-gutter": gutter, "pref-wrap": wrap, "pref-measure": measure, "pref-sync": syncEnabled, formatBar: writing.formatBar})) {
+    for (const [id, on] of Object.entries({"pref-gutter": gutter, "pref-wrap": wrap, "pref-measure": measure, "pref-sync": syncEnabled, "pref-preview-buttons": previewButtons, formatBar: writing.formatBar})) {
       $(id).checked = on;
     }
     for (const radio of settings.querySelectorAll('input[name="theme"]')) radio.checked = radio.value === themeSetting;
@@ -233,6 +244,7 @@
       else if (key === "view") setView(store.get(key, "split"));
       else if (key === "zoom") setZoom(store.get(key, 1));
       else if (key === "split") setSplit(store.get(key, 50));
+      else if (key === "previewButtons") setPreviewButtons(storedFlag(key, true));
       else if (key === "sync") { syncEnabled = storedFlag(key, true); syncChecks(); }
       else if (["gutter","wrap","measure"].includes(key)) {
         gutter = storedFlag("gutter", false);
@@ -1390,6 +1402,11 @@
     if (!image) {
       image = document.createElement("img");
       image.className = "diagram-image";
+      block.append(previewButton("Enlarge diagram…", () => {
+        if (modalOpen() || image.classList.contains("stale")) return;
+        openDiagram ||= window.KladjeEditor.diagramViewer($);
+        openDiagram({ src: image.src, alt: image.alt, width: Number(image.getAttribute("width")), height: Number(image.getAttribute("height")) });
+      }));
       block.append(image);
     }
     const kind = block.firstElementChild.textContent.trim().split(/\s/)[0];
@@ -1397,13 +1414,7 @@
     image.width = drawn.width;
     image.height = drawn.height;
     image.src = drawn.src;
-    if (!block.querySelector(".preview-action")) {
-      block.append(previewButton("Enlarge diagram…", () => {
-        if (modalOpen() || image.classList.contains("stale")) return;
-        openDiagram ||= window.KladjeEditor.diagramViewer($);
-        openDiagram({ src: image.src, alt: image.alt, width: Number(image.getAttribute("width")), height: Number(image.getAttribute("height")) });
-      }));
-    }
+
     block.classList.add("diagram-drawn");
     return image;
   }
@@ -2861,7 +2872,8 @@
   }
   // These mirror View menu items; each runs the menu's own toggle when it differs.
   for (const [id, action, current] of [["pref-gutter", "gutter", () => gutter], ["pref-wrap", "wrap", () => wrap],
-    ["pref-measure", "measure", () => measure], ["pref-sync", "sync_scroll", () => syncEnabled]]) {
+    ["pref-measure", "measure", () => measure], ["pref-sync", "sync_scroll", () => syncEnabled],
+    ["pref-preview-buttons", "preview_buttons", () => previewButtons]]) {
     $(id).addEventListener("change", () => { if ($(id).checked !== current()) actions[action](); });
   }
   settings.addEventListener("change", event => {
@@ -3038,6 +3050,7 @@
       openSettings("updates");
       return invoke("check_updates");
     },
+    preview_buttons: () => setPreviewButtons(!previewButtons),
     format_bar: () => {
       writing.formatBar = !writing.formatBar;
       store.set("formatBar", writing.formatBar);
@@ -3255,6 +3268,7 @@
     editor.setPairing(writing.pairing);
     applyWritingModes();
     applyFormatBar();
+    applyPreviewButtons();
     els.app.dataset.editorFont = editorFont;
     setZoom(zoom);
     const split = store.get("split", 50);

@@ -144,6 +144,35 @@ async function app(initial = {}, configure = () => {}, drawImage, platform = "")
   return { settings: () => nativeSettings, comparisons, children, history:()=>history, disk, api, calls, dialog, events, get, values, fire, pending, hooks, clock, rendered, view, editorMenu: win.kladjeEditorMenu, pollDisk: () => fire(null,"pollDisk"), menu: id => events.menu({payload: id}), edit: v => view.replaceText(v), text: view.getText };
 }
 
+test("View and Settings share the preview buttons preference across windows and restarts", async () => {
+  const a = await app();
+  const check = async (window, visible) => {
+    await new Promise(setImmediate);
+    assert.equal(window.get("pref-preview-buttons").checked, visible);
+    assert.equal(window.get("preview").dataset.previewButtons, String(visible));
+    const checks = window.calls.findLast(([cmd]) => cmd === "set_menu_checks")[1].checked;
+    assert.equal(checks.includes("preview_buttons"), visible);
+  };
+  await check(a, true);
+  await a.menu("preview_buttons");
+  await check(a, false);
+  assert.equal(a.settings().previewButtons, false);
+
+  const reopened = await app({}, ({ api }) => {
+    const read = api.read_preferences;
+    api.read_preferences = () => read({seed: a.settings()});
+  });
+  await check(reopened, false);
+  reopened.get("pref-preview-buttons").checked = true;
+  reopened.get("pref-preview-buttons").handlers.change();
+  await check(reopened, true);
+  assert.equal(reopened.settings().previewButtons, true);
+
+  const snapshot = a.api.set_preference({key: "previewButtons", value: true});
+  a.events["preferences-changed"]({payload: snapshot});
+  await check(a, true);
+});
+
 test("actual Save and Quit wait for outstanding I/O and retain later edits", async () => {
   const a = await app(), started = gate(), finish = gate();
   a.api.write_file = async ({content}) => { started.resolve(); await finish.promise; a.disk.content = content; return {version: a.disk.version, confirmed: true}; };
