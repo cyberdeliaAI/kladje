@@ -39,6 +39,7 @@ import {
 } from "@codemirror/commands";
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown";
 import { syntaxHighlighting, syntaxTree, indentUnit, toggleFold, foldAll, unfoldAll, codeFolding } from "@codemirror/language";
+import { diff } from "@codemirror/merge";
 import { search, searchKeymap, openSearchPanel, SearchQuery, setSearchQuery, highlightSelectionMatches } from "@codemirror/search";
 import { tags as t, tagHighlighter } from "@lezer/highlight";
 
@@ -353,11 +354,21 @@ function create(parent, options = {}) {
     },
 
     /** Replace the content as an ordinary (undoable) edit. */
-    replaceText(text, keepSelection = false) {
-      const current = view.state.selection;
-      const selection = keepSelection ? EditorSelection.create(current.ranges.map(r =>
-        EditorSelection.range(Math.min(r.anchor, text.length), Math.min(r.head, text.length))), current.mainIndex) : undefined;
-      view.dispatch({changes: {from:0, to:view.state.doc.length, insert:text}, selection});
+    replaceText(text) {
+      view.dispatch({changes: {from:0, to:view.state.doc.length, insert:text}});
+    },
+
+    reloadText(text) {
+      const { state } = view;
+      const previous = state.doc.toString();
+      if (previous === text) return false;
+      // Map the viewport and selection through edits so unchanged text keeps its place.
+      const edits = diff(previous, text, { scanLimit: 500, timeout: 25 });
+      const changes = state.changes(edits.map(({ fromA, toA, fromB, toB }) => ({
+        from: fromA, to: toA, insert: text.slice(fromB, toB),
+      })));
+      view.dispatch({ changes, effects: view.scrollSnapshot().map(changes) });
+      return true;
     },
 
     isClean: () => cleanDoc !== null && view.state.doc.eq(cleanDoc),

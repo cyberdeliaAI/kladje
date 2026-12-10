@@ -1197,7 +1197,13 @@
       }
       showPreviewStatus();
       anchors = null;
-      if (activePane === "editor") syncFromEditor();
+      if (ready && syncAfterReload) {
+        syncAfterReload = false;
+        if (syncEnabled && viewMode === "split") {
+          activePane = "editor";
+          scheduleScrollSync("editor");
+        }
+      } else if (activePane === "editor") syncFromEditor();
       return ready;
     });
     return renderPromise;
@@ -1823,6 +1829,7 @@
     ":scope > [data-sourcepos], li[data-sourcepos], tr[data-sourcepos], dt[data-sourcepos], dd[data-sourcepos], blockquote > [data-sourcepos], .markdown-alert > [data-sourcepos]";
   let anchors = null; // [{ line, top }] strictly increasing in both
   let activePane = "editor";
+  let syncAfterReload = false;
 
   function buildAnchors() {
     const pane = els.previewPane;
@@ -1858,7 +1865,7 @@
   }
 
   function syncFromEditor() {
-    if (!syncEnabled || viewMode !== "split") return;
+    if (syncAfterReload || !syncEnabled || viewMode !== "split") return;
     const source = editor.scroller;
     const target = els.previewPane;
     const sourceMax = source.scrollHeight - source.clientHeight;
@@ -1871,7 +1878,7 @@
   }
 
   function syncFromPreview() {
-    if (!syncEnabled || viewMode !== "split") return;
+    if (syncAfterReload || !syncEnabled || viewMode !== "split") return;
     const source = els.previewPane;
     const sourceMax = source.scrollHeight - source.clientHeight;
     if (source.scrollTop <= 0) editor.scroller.scrollTop = 0;
@@ -1938,6 +1945,7 @@
     els.previewPane.scrollTop = 0;
     anchors = null;
     activePane = "editor";
+    syncAfterReload = false;
 
     if (dirty && !recovered) saveRecovery();
     refreshChrome();
@@ -2755,8 +2763,10 @@
     }
     await invoke("accept_reload", {path, version:file.version});
     if (!session.isCurrent(before)) return;
-    const top = editor.scroller.scrollTop;
-    editor.replaceText(file.content.replace(/\r\n?/g, "\n"), true);
+    // Until the new preview is drawn, its scroll position describes the old text.
+    if (editor.reloadText(file.content.replace(/\r\n?/g, "\n"))) {
+      syncAfterReload = syncEnabled && viewMode === "split";
+    }
     doc.version = file.version;
     doc.ignoredVersion = null;
     pendingConflict = null;
@@ -2764,7 +2774,6 @@
     doc.format = file.format;
     session.acknowledge(session.snapshot());
     clearRecovery();
-    editor.scroller.scrollTop = top;
     refreshChrome();
     record();
     notify(`${doc.name} was reloaded from disk.`);
