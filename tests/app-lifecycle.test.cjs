@@ -37,6 +37,11 @@ async function app(initial = {}, configure = () => {}, drawImage, platform = "")
   const view = {
     setFrozen() {}, selection: () => EditorSelection.single(0), textLength: () => text.length, location: () => ({offset:0,top:1}), restored:[], restoreLocation(p) {this.restored.push(p.offset);}, setPairing() {}, setWritingModes() {}, pasteUrl() { return false; }, configureLayout() {}, statistics: () => ({words: 1, characters: text.length}),
     getText: () => text, setText(v) { text = v; }, replaceText(v) { text = v; change(); },
+    reloadText(v) {
+      if (v === text) return false;
+      this.replaceText(v);
+      return true;
+    },
     insertImage(relative) { text += " IMAGE " + relative; change(); },
     cursor: () => ({ line: 1, column: 1, lines: 1 }), scroller: element(), remeasure() {}, focus() {},
   };
@@ -385,6 +390,42 @@ test("clean external reload adopts the new baseline and Keep Edits remembers onl
   await a.events.focus();
   assert.equal(prompts, 2);
   assert.equal(a.text(), "local");
+});
+
+test("external reload aligns the preview only after rendering the new document", async () => {
+  const a = await app();
+  const pane = a.get("preview-pane");
+  const source = a.view.scroller;
+  source.scrollHeight = pane.scrollHeight = 6000;
+  source.scrollTop = 1800;
+  pane.scrollTop = 2200;
+  a.view.topLine = () => 120;
+  a.view.cursor = () => ({line:120, column:1, lines:300});
+  let previewMovedEditor = false;
+  a.view.scrollToLine = () => { previewMovedEditor = true; };
+  let newLayout = false;
+  a.api.render = () => {
+    newLayout = true;
+    return "";
+  };
+  a.get("preview").querySelectorAll = selector => selector.startsWith(":scope > [data-sourcepos]") ? [{
+    getAttribute: () => "120",
+    getBoundingClientRect: () => ({top: (newLayout ? 2600 : 2200) - pane.scrollTop}),
+  }] : [];
+
+  pane.handlers.wheel();
+  a.disk.content = "edited elsewhere";
+  a.disk.version = {target:a.disk.path, digest:"external"};
+  await a.events.focus();
+  pane.handlers.scroll();
+  await settle();
+  assert.equal(pane.scrollTop, 2200);
+  assert.equal(previewMovedEditor, false, "an older preview cannot drive the reloaded editor");
+
+  assert.equal(await a.fire(null, "renderNow"), true);
+  await settle();
+  assert.equal(pane.scrollTop, 2600);
+  assert.equal(previewMovedEditor, false);
 });
 
 test("the active window reloads without refocusing and idle probes do not read file contents", async () => {
