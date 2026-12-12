@@ -53,24 +53,35 @@ export function tableGrid(get) {
   for (const [id, delta] of [["grid-prev", -pageSize], ["grid-next", pageSize]]) {
     get(id).addEventListener("click", () => { draft.select(firstRow + delta, draft.model.column); render(); });
   }
-  get("grid-apply").addEventListener("click", () => {
+  function apply() {
+    if (!dialog.open || !draft) return false;
     if (dirty && (!current() || !draft.apply())) {
       const error = get("grid-error");
       error.textContent = "The source has changed. Reopen the table to edit the current version.";
       error.hidden = false;
-      return;
+      return false;
     }
     dialog.close();
-  });
+    return true;
+  }
+  get("grid-apply").addEventListener("click", apply);
   get("grid-cancel").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => { draft = current = null; cells.replaceChildren(); });
-  return (table, isCurrent) => {
-    draft = table;
-    current = isCurrent;
-    dirty = false;
-    get("grid-error").hidden = true;
-    dialog.showModal();
-    render();
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    draft = current = null;
+    cells.replaceChildren();
+  });
+  return {
+    get hasEdits() { return dialog.open && dirty; },
+    apply,
+    open(table, isCurrent) {
+      draft = table;
+      current = isCurrent;
+      dirty = false;
+      get("grid-error").hidden = true;
+      dialog.showModal();
+      render();
+    },
   };
 }
 

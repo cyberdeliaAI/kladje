@@ -145,7 +145,7 @@ Kladje times each preview update. While an update stays short, the preview follo
 
 Kladje saves when you press **⌘S**. To have it save for you, turn on **Save automatically** in **Settings**. A document that already has a file is then saved two seconds after you stop typing, when you switch to another window, and when you close it. A new document still needs a first Save to give it a name.
 
-Autosave never asks a question. If the file changed on disk, or a save would need a decision about encoding or line endings, it pauses and says so at the bottom of the window. Use **Save**, **Save As** or **File → Compare with Disk** to settle it, and autosave resumes after the next successful save.
+Autosave never asks a question. If the file changed on disk, or a save would need a decision about encoding or line endings, the footer explains why it paused. Use **Save** or **Save As** to settle it. If you open **Compare with Disk** while a save is pending, Kladje retries after you close the comparison.
 
 ## Reusing writing and images
 
@@ -166,7 +166,7 @@ Use **Kladje → Settings…** (⌘,) on macOS or **File → Settings…** on ot
 
 Type `/table` or `/mermaid` on its own line and press Tab to insert a starter block. The first label is selected for editing.
 
-Use **View → Show Preview Buttons** to show or hide **Edit Table…** and **Enlarge diagram…** above tables and diagrams. The same switch is in **Settings → Preview**.
+Use **View → Show Preview Buttons** to show or hide **Edit Table…** and **Enlarge diagram…** above tables and diagrams. The same switch is in **Settings → Preview**. If you close the window or quit while editing a table, Kladje asks whether to apply those edits, discard them or cancel closing.
 
 Choose **Edit Table…** above a preview table or from **Format → Table** with the cursor in a table. Tab between cells, or use the Row and Column menus to add, move or delete them. **Apply** writes the grid back as aligned Markdown in a single undo step. **Cancel** discards your changes. You can also right-click a table in the source and choose **Table → Edit Table…** or **Table → Tidy Table**.
 
