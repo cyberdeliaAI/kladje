@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 const MINUTE: u64 = 60 * 1000;
 const DAY: u64 = 24 * 60 * MINUTE;
-/// Saves closer together than this replace the latest version.
+/// Keep the latest save within each five-minute period.
 const INTERVAL: u64 = 5 * MINUTE;
 /// Versions this old are gone: not listed, not readable and removed.
 const MAX_AGE: u64 = 90 * DAY;
@@ -84,14 +84,10 @@ impl Store {
             return Ok(());
         }
         let folder = self.folder(document);
-        let versions = self.list(document, now)?;
-        if let Some(latest) = versions.first() {
+        if let Some(latest) = entries(&folder).first() {
             if self.read(document, latest.time, now).ok().as_deref() == Some(text) {
+                thin(&folder, now);
                 return Ok(());
-            }
-            // Autosave writes often; a burst of saves keeps only its last text.
-            if now.saturating_sub(latest.time) < INTERVAL && latest.time <= now {
-                let _ = std::fs::remove_file(folder.join(format!("{}.md", latest.time)));
             }
         }
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
@@ -101,6 +97,7 @@ impl Store {
             .map_err(|e| e.to_string())?;
         file.persist(folder.join(format!("{now}.md")))
             .map_err(|e| e.to_string())?;
+        // The last good copy stays available until its replacement is published.
         thin(&folder, now);
         Ok(())
     }
@@ -136,9 +133,13 @@ fn entries(folder: &Path) -> Vec<Version> {
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             let time = name.strip_suffix(".md")?.parse().ok()?;
+            let metadata = entry.metadata().ok()?;
+            if !metadata.is_file() {
+                return None;
+            }
             Some(Version {
                 time,
-                bytes: entry.metadata().ok()?.len(),
+                bytes: metadata.len(),
             })
         })
         .collect();
@@ -222,6 +223,45 @@ mod tests {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         assert!(names.iter().all(|n| !n.contains("tide") && n.len() == 32));
+    }
+
+    #[test]
+    fn frequent_saves_keep_the_latest_text_from_each_period() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let doc = Path::new("/notes/tide.md");
+        let start = 1_800_000_000_000;
+        for minute in 0..=30 {
+            store
+                .record(doc, &format!("minute {minute}"), start + minute * MINUTE)
+                .unwrap();
+        }
+        let now = start + 30 * MINUTE;
+        assert_eq!(
+            times(&store, doc, now),
+            [30, 29, 24, 19, 14, 9, 4].map(|minute| start + minute * MINUTE)
+        );
+        assert_eq!(
+            store.read(doc, start + 29 * MINUTE, now).unwrap(),
+            "minute 29"
+        );
+    }
+
+    #[test]
+    fn failed_publication_keeps_the_previous_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let doc = Path::new("/notes/tide.md");
+        let start = 1_800_000_000_000;
+        let next = start + MINUTE;
+        store.record(doc, "last complete version", start).unwrap();
+        std::fs::create_dir(store.folder(doc).join(format!("{next}.md"))).unwrap();
+        assert!(store.record(doc, "new text", next).is_err());
+        assert_eq!(times(&store, doc, next), [start]);
+        assert_eq!(
+            store.read(doc, start, next).unwrap(),
+            "last complete version"
+        );
     }
 
     #[test]

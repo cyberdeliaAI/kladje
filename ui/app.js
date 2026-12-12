@@ -134,13 +134,13 @@
   // Writing to the original file without being asked is opt-in. A save that
   // fails or needs a decision pauses it until an explicit Save settles things.
   const AUTOSAVE_IDLE = 2000;
-  let autosave = storedFlag("autosave", false), autosavePaused = false;
+  let autosave = storedFlag("autosave", false), autosavePauseReason = "";
+  let restoredVersionPending = false, autosaveDeferred = false;
   $("autosave").checked = autosave;
   $("autosave").addEventListener("change", () => {
     autosave = $("autosave").checked;
     store.set("autosave", autosave);
-    autosavePaused = false;
-    return requestAutosave();
+    return autosavePreferenceChanged();
   });
   let checkUpdate = Promise.resolve();
   function syncChecks() {
@@ -256,6 +256,7 @@
       } else if (key === "autosave") {
         autosave = storedFlag(key, false);
         $(key).checked = autosave;
+        if (!initializing && !autosave) autosavePreferenceChanged();
       }
     } finally { applyingPreference = false; }
   }
@@ -556,12 +557,25 @@
     selectQuickOpen(-1, false);
   });
 
-  let noticeTimer = 0;
+  let noticeTimer = 0, autosaveNotice = "";
+  function showNotice(message) {
+    if (els.notice.textContent !== message) els.notice.textContent = message;
+    els.notice.classList.toggle("visible", !!message);
+  }
   function notify(message, ms = 4500) {
-    els.notice.textContent = message;
-    els.notice.classList.add("visible");
+    showNotice(message);
     clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => els.notice.classList.remove("visible"), ms);
+    noticeTimer = setTimeout(() => showNotice(autosaveNotice), ms);
+  }
+  function setAutosaveNotice(reason = "") {
+    const message = autosave && reason ? `Autosave paused · ${reason}` : "";
+    if (message === autosaveNotice) return;
+    const showingPause = els.notice.textContent === autosaveNotice;
+    autosaveNotice = message;
+    if (message || showingPause) {
+      clearTimeout(noticeTimer);
+      showNotice(message);
+    }
   }
 
   async function showError(error) {
@@ -617,6 +631,10 @@
 
   function onDocumentChanged() {
     session.changed();
+    if ((restoredVersionPending || autosaveNotice) && !session.isDirty()) {
+      restoredVersionPending = false;
+      setAutosaveNotice();
+    }
     if (sidebarOpen) schedule("sidebar", refreshSidebar, 500);
     if (els.notice.textContent === "Saved") {
       els.notice.classList.remove("visible");
@@ -1288,7 +1306,7 @@
     }
   }
 
-  let openGrid, openDiagram;
+  let grid, openDiagram;
   const tableButtons = new WeakSet();
   function previewButton(label, action) {
     const button = document.createElement("button");
@@ -1307,8 +1325,8 @@
   }
   function showTableGrid(table) {
     const snapshot = session.snapshot();
-    openGrid ||= window.KladjeEditor.tableGrid($);
-    openGrid(table, () => !closing && session.isCurrent(snapshot));
+    grid ||= window.KladjeEditor.tableGrid($);
+    grid.open(table, () => !closing && session.isCurrent(snapshot));
   }
   function bindTableButtons() {
     for (const table of els.preview.querySelectorAll("table[data-kladje-table][data-sourcepos]")) {
@@ -1924,7 +1942,13 @@
     observed = null;
     lastDiskError = null;
     retryDiskAfter = 0;
-    autosavePaused = false;
+    autosavePauseReason = "";
+    restoredVersionPending = false;
+    autosaveDeferred = false;
+    diskCheckDeferred = false;
+    forceDiskCheck = false;
+    clearTimeout(timers.autosave);
+    setAutosaveNotice();
     doc.id = id;
     doc.remote = false;
     doc.recovered = recovered;
@@ -1984,7 +2008,7 @@
   async function confirmDiscard() {
     if (!session.isDirty()) return true;
     // With autosave on, leaving a saved document needs no question.
-    if (autosaveReady() && await saveUnattended()) return true;
+    if (!busy && !comparison.open && autosaveReady() && await saveUnattended()) return true;
     const SAVE = "Save";
     const DISCARD = "Don't Save";
     const CANCEL = "Cancel";
@@ -2006,22 +2030,53 @@
     return session.run(() => !closing && action());
   }
 
-  // Only a document that already has a file, an accepted disk baseline and no
-  // open question is saved unasked. Everything else waits for an explicit Save.
+  const needsLineEndingConversion = (content, format) =>
+    format.eol === "mixed" && content.split("\n").length - 1 !== format.separators.length;
+  const needsEncodingConversion = (content, format) =>
+    format.encoding === "latin1" && /[^\u0000-\u00ff]/u.test(content);
+  const RESTORED_VERSION = "restored version · use Save or Save As";
+  const DISK_VERSION_CHANGED = "the file changed on disk · use Save or Save As";
+
   function autosaveReady() {
-    if (!autosave || autosavePaused || initializing || busy || comparison.open) return false;
-    if (!doc.path || !doc.version || doc.recovered || doc.ignoredVersion || pendingConflict?.path === doc.path || !session.isDirty()) return false;
-    const { eol, encoding, separators } = doc.format;
-    const content = editor.getText();
-    if (eol === "mixed" && content.split("\n").length - 1 !== separators.length) return false;
-    return !(encoding === "latin1" && /[^\u0000-\u00ff]/u.test(content));
+    if (!autosave || initializing || !doc.path || !doc.version || doc.recovered || !session.isDirty()) return false;
+    let reason = restoredVersionPending ? RESTORED_VERSION : autosavePauseReason;
+    if (!reason && (doc.ignoredVersion || pendingConflict?.path === doc.path)) reason = DISK_VERSION_CHANGED;
+    if (!reason) {
+      const content = editor.getText();
+      if (needsLineEndingConversion(content, doc.format)) reason = "line endings need a decision · use Save";
+      else if (needsEncodingConversion(content, doc.format)) reason = "text needs UTF-8 · use Save";
+    }
+    setAutosaveNotice(reason);
+    return !reason;
+  }
+
+  function autosavePreferenceChanged() {
+    if (!autosave) setAutosaveNotice();
+    return requestAutosave();
   }
   function requestAutosave() {
     clearTimeout(timers.autosave);
-    if (closing || !autosaveReady()) return;
+    autosaveDeferred = false;
+    if (closing || quitEpoch !== null || !autosave || !session.isDirty()) return;
     const identity = session.document;
-    return runFileAction(() => identity === session.document && autosaveReady() && saveUnattended()).catch(report);
+    return runFileAction(() => {
+      if (identity !== session.document || quitEpoch !== null || !autosave || !session.isDirty()) return;
+      autosaveDeferred = busy || comparison.open;
+      return !autosaveDeferred && autosaveReady() && saveUnattended();
+    }).catch(report);
   }
+
+  function resumeDeferredFileActions() {
+    if (closing || quitEpoch !== null || busy || modalOpen()) return;
+    if (diskCheckDeferred && !document.hidden && document.hasFocus?.() !== false) {
+      requestDiskCheck(forceDiskCheck);
+    }
+    if (autosaveDeferred) {
+      autosaveDeferred = false;
+      schedule("autosave", requestAutosave, AUTOSAVE_IDLE);
+    }
+  }
+  document.addEventListener("close", resumeDeferredFileActions, true);
   window.addEventListener("blur", requestAutosave);
   // An autosave never asks a question or opens a dialog. File actions run one
   // at a time, so the flag covers exactly the save it wraps.
@@ -2038,14 +2093,14 @@
 
   async function formatForWrite(content) {
     const format = { ...doc.format };
-    if (format.eol === "mixed" && content.split("\n").length - 1 !== format.separators.length) {
+    if (needsLineEndingConversion(content, format)) {
       if (!await T.dialog.ask("The number of lines changed in this mixed-ending document. Save using LF throughout?", {
         title: "Line-ending conversion", okLabel: "Use LF", cancelLabel: "Cancel",
       })) return null;
       format.eol = "lf";
       delete format.separators;
     }
-    if (format.encoding === "latin1" && /[^\u0000-\u00ff]/u.test(content)) {
+    if (needsEncodingConversion(content, format)) {
       if (!await T.dialog.ask("Some characters cannot be stored in Latin-1. Save this document as UTF-8?", {
         title: "Encoding conversion", okLabel: "Use UTF-8", cancelLabel: "Cancel",
       })) return null;
@@ -2098,7 +2153,8 @@
         session.endWrite();
         session.requireSave();
         if (conflict) {
-          autosavePaused = true;
+          autosavePauseReason = "the file changed on disk · use Save to keep your version separately";
+          setAutosaveNotice(autosavePauseReason);
           if (path === doc.path && pendingConflict !== conflict) {
             pendingConflict = conflict;
             // Dismissing a native Save alert refocuses the window. Recognise this
@@ -2108,10 +2164,7 @@
         }
         await saveRecovery();
         refreshChrome();
-        if (unattended) {
-          notify("Autosave paused · the file changed on disk · use Save to keep your version separately", 60000);
-          return false;
-        }
+        if (unattended) return false;
         const explanation = conflict
           ? (conflict.warning || "Another program changed the file during the save.") +
             "\n\nSave your current text in a new folder beside the file and continue editing that copy? Relative links will resolve from the new folder."
@@ -2140,10 +2193,10 @@
       saveRecovery();
       const message = String(error);
       if (unattended) {
-        autosavePaused = true;
         const reason = /changed on disk/i.test(message) ? "the file changed on disk" :
           message === "KLADJE_COPY_REQUIRED" ? "this volume needs an explicit Save" : "the file could not be written";
-        notify(`Autosave paused · ${reason} · use Save or Save As`, 60000);
+        autosavePauseReason = `${reason} · use Save or Save As`;
+        setAutosaveNotice(autosavePauseReason);
         return false;
       }
       notify("Save failed · edits remain open", 30000);
@@ -2151,7 +2204,9 @@
       return false;
     }
     session.endWrite();
-    autosavePaused = !result.confirmed;
+    autosavePauseReason = result.confirmed ? "" : "last save could not be confirmed · use Save or Save As";
+    if (result.confirmed) restoredVersionPending = false;
+    setAutosaveNotice(autosavePauseReason);
     if (result.confirmed) pendingConflict = null;
     const confirmed = result.confirmed;
     const moved = path !== doc.path;
@@ -2307,8 +2362,11 @@
     if (text === null || !entry) return;
     versionsDialog.close();
     // One edit, so Undo brings the window's text back.
+    restoredVersionPending = true;
     editor.replaceText(text);
+    if (restoredVersionPending) setAutosaveNotice(RESTORED_VERSION);
     notify(`Restored the version of ${versionLabel(entry.time)} · save to keep it`, 8000);
+    return saveRecovery();
   });
   versionsDialog.addEventListener("close", () => {
     if (versionsDialog.open) return;
@@ -2492,6 +2550,7 @@
       await showError(error);
     } finally {
       busy = false;
+      resumeDeferredFileActions();
     }
   }
 
@@ -2548,6 +2607,7 @@
       await showError(error);
     } finally {
       busy = false;
+      resumeDeferredFileActions();
     }
   }
 
@@ -2719,6 +2779,7 @@
   // document bytes. Focus and Save still compare the authoritative disk revision.
   const DISK_INTERVAL = 1500;
   let observed = null, checkingDisk = false, lastDiskError = null, retryDiskAfter = 0, forceDiskCheck = false;
+  let diskCheckDeferred = false;
 
   async function checkDisk(force) {
     const path = doc.path;
@@ -2733,8 +2794,10 @@
       record();
       return;
     }
-    autosavePaused = true;
+    autosavePauseReason = DISK_VERSION_CHANGED;
     if (!version) {
+      autosavePauseReason = "the file was moved or deleted · use Save As";
+      setAutosaveNotice(autosavePauseReason);
       if (previous && !previous.stamp && !stamp) return;
       session.requireSave();
       saveRecovery();
@@ -2746,10 +2809,12 @@
     observed = null; // A forced digest check can detect changes even with identical metadata.
     const file = await invoke("read_file", {path});
     if (!session.isCurrent(before)) {
+      setAutosaveNotice(autosavePauseReason);
       notify("File changed on disk while you were editing · your edits are still open", 15000);
       return; // Retry after typing settles, even when the metadata stays the same.
     }
     if (session.isDirty()) {
+      setAutosaveNotice(autosavePauseReason);
       const reload = await T.dialog.ask(`“${doc.name}” changed on disk. Reload the disk version and discard the edits in this window? Choose Keep Edits to use File → Compare with Disk or Save As.`, {
         title: "Conflicting changes", kind: "warning", okLabel: "Reload Disk Version", cancelLabel: "Keep Edits",
       });
@@ -2770,7 +2835,9 @@
     doc.version = file.version;
     doc.ignoredVersion = null;
     pendingConflict = null;
-    autosavePaused = false;
+    autosavePauseReason = "";
+    restoredVersionPending = false;
+    setAutosaveNotice();
     doc.format = file.format;
     session.acknowledge(session.snapshot());
     clearRecovery();
@@ -2781,11 +2848,16 @@
 
   function requestDiskCheck(force = false) {
     forceDiskCheck ||= force;
-    if (checkingDisk || initializing || busy || closing || quitEpoch !== null || !doc.path || !doc.version) return;
+    if (checkingDisk || initializing || closing || quitEpoch !== null || !doc.path || !doc.version) return;
     checkingDisk = true;
     return runFileAction(async () => {
-      if (busy || quitEpoch !== null || comparison.open || document.querySelector?.("dialog[open]")) return;
+      if (quitEpoch !== null) return;
+      if (busy || modalOpen()) {
+        diskCheckDeferred = true;
+        return;
+      }
       if (!force && (document.hidden || document.hasFocus?.() === false || Date.now() < retryDiskAfter)) return;
+      diskCheckDeferred = false;
       const full = forceDiskCheck;
       forceDiskCheck = false;
       await checkDisk(full);
@@ -2817,8 +2889,21 @@
   }
 
   let closing = false;
+  async function resolveTableBeforeClose(canContinue = () => true) {
+    if (!grid?.hasEdits) return true;
+    const answer = await T.dialog.message("Apply the edits in the table to this document before closing?", {
+      title: "Unapplied Table Edits",
+      kind: "warning",
+      buttons: {yes: "Apply", no: "Discard Table Edits", cancel: "Cancel"},
+    });
+    if (!canContinue()) return false;
+    if (answer === "Apply" || answer === "Yes") return grid.apply();
+    // Keep the draft in the dialog in case another window cancels Quit.
+    return answer === "Discard Table Edits" || answer === "No";
+  }
+
   async function finishClose(close) {
-    if (closing || !await confirmDiscard()) return;
+    if (closing || !await resolveTableBeforeClose() || !await confirmDiscard()) return;
     closing = true;
     editor.setFrozen(true);
     els.editorPane.inert = true;
@@ -2852,26 +2937,30 @@
     closing = false;
     els.app.inert = false;
     els.editorPane.inert = initializing;
+    resumeDeferredFileActions();
   }
 
   function prepareQuit({epoch, rememberWindow}) {
     return session.run(async () => {
       if (closing || quitEpoch !== null || epoch <= cancelledThrough) return;
       quitEpoch = epoch;
-      editor.setFrozen(true);
-      closing = true;
-      els.app.inert = true;
-      els.editorPane.inert = true;
       let allow = false;
       try {
-        await saveRecovery();
-        allow = await confirmDiscard();
-        if (allow) {
-          await preferences.flush();
-          await rememberPlace();
-          if (rememberWindow) await rememberBounds();
+        if (await resolveTableBeforeClose(() => quitEpoch === epoch) && quitEpoch === epoch) {
+          editor.setFrozen(true);
+          closing = true;
+          els.app.inert = true;
+          els.editorPane.inert = true;
+          await saveRecovery();
+          if (quitEpoch !== epoch) return;
+          allow = await confirmDiscard();
+          if (allow) {
+            await preferences.flush();
+            await rememberPlace();
+            if (rememberWindow) await rememberBounds();
+          }
+          await recoveryIO;
         }
-        await recoveryIO;
       } catch (error) { await showError(error); }
       // Don't Save is provisional until every window has agreed.
       if (quitEpoch !== epoch) return;
@@ -3276,7 +3365,8 @@
   async function runAction(id) {
     // Check for Updates… may switch the open Settings window to its Updates section.
     const updatesOverSettings = id === "check_updates" && settings.open && !quickOpen.open && !comparison.open && !rename.open;
-    if (modalOpen() && id !== "quit" && !updatesOverSettings) {
+    const closeWithTable = id === "close_window" && $("table-grid").open;
+    if (modalOpen() && id !== "quit" && !closeWithTable && !updatesOverSettings) {
       // Native check items toggle before the event arrives, even behind a dialog.
       syncChecks();
       return;

@@ -113,7 +113,8 @@ async function app(initial = {}, configure = () => {}, drawImage, platform = "")
       webview: { getCurrentWebview: () => ({onDragDropEvent: cb => { events.drop = cb; }}) } },
   };
   const context = vm.createContext({ window: win, navigator: {platform}, document: {
-    addEventListener: (name, cb) => { events[name] = cb; },
+    addEventListener: (name, cb, capture) => { events[name === "close" && capture ? "dialog-close" : name] = cb; },
+    querySelector: selector => selector === "dialog[open]" ? [...elements.values()].find(node => node.open) : null,
     getElementById: get, documentElement: element(), createElement(tag) {
     const node = element();
     if (tag === "template") Object.defineProperty(node, "innerHTML", {set(html) {
@@ -146,7 +147,7 @@ async function app(initial = {}, configure = () => {}, drawImage, platform = "")
     return entry[1].fn();
   }
   const pending = delay => [...pendingTimers.values()].some(timer => timer.fn.name !== "pollDisk" && timer.delay === delay);
-  return { settings: () => nativeSettings, comparisons, children, history:()=>history, disk, api, calls, dialog, events, get, values, fire, pending, hooks, clock, rendered, view, format: (...active) => formatChanged(new Set(active)), editorMenu: win.kladjeEditorMenu, pollDisk: () => fire(null,"pollDisk"), menu: id => events.menu({payload: id}), edit: v => view.replaceText(v), text: view.getText };
+  return { settings: () => nativeSettings, comparisons, children, history:()=>history, disk, api, calls, dialog, events, get, values, fire, pending, hooks, clock, rendered, view, editorApi: win.KladjeEditor, format: (...active) => formatChanged(new Set(active)), editorMenu: win.kladjeEditorMenu, pollDisk: () => fire(null,"pollDisk"), menu: id => events.menu({payload: id}), edit: v => view.replaceText(v), text: view.getText };
 }
 
 test("View and Settings share the preview buttons preference across windows and restarts", async () => {
@@ -475,6 +476,45 @@ test("a native disk event reloads a clean file without a polling tick", async ()
   assert.equal(writes(a), 0);
 });
 
+test("the persistent outline allows disk reloads and prompts about conflicting local edits", async () => {
+  const a = await app();
+  a.api.document_headings = () => [];
+  await a.menu("document_outline");
+  assert.equal(a.get("outline").open, true);
+  a.disk.content = "edited elsewhere";
+  a.disk.version = {target:a.disk.path, digest:"external"};
+  await a.pollDisk();
+  assert.equal(a.text(), "edited elsewhere");
+  assert.equal(a.get("outline").open, true);
+
+  a.edit("my local edit");
+  a.disk.content = "another external edit";
+  a.disk.version = {target:a.disk.path, digest:"second"};
+  let conflicts = 0;
+  a.dialog.ask = (_, options) => {
+    assert.equal(options.title, "Conflicting changes");
+    conflicts++;
+    return false;
+  };
+  await a.events.focus();
+  assert.equal(conflicts, 1);
+  assert.equal(a.text(), "my local edit");
+});
+
+test("a disk check deferred by Compare with Disk runs when comparison closes", async () => {
+  const a = await app();
+  a.api.comparison_text = () => "original";
+  await a.menu("compare_disk");
+  a.disk.content = "edited elsewhere";
+  a.disk.version = {target:a.disk.path, digest:"external"};
+  await a.pollDisk();
+  assert.equal(a.text(), "original");
+  a.get("comparison").close();
+  a.events["dialog-close"]();
+  await settle();
+  assert.equal(a.text(), "edited elsewhere");
+});
+
 test("a late edit during automatic reload is retained and the same change is retried", async () => {
   const a = await app(), started = gate(), done = gate();
   await a.pollDisk();
@@ -741,6 +781,49 @@ test("Version History explains an unsaved document and an empty history", async 
   await a.menu("version_history");
   assert.match(a.get("notice").textContent, /No earlier versions yet/);
   assert.equal(a.get("versions").open, undefined);
+});
+
+async function restoreEarlierVersion(a) {
+  a.api.list_versions = () => [{time: Date.now() - 60000, bytes: 5}];
+  a.api.read_version = () => "earlier text";
+  await a.menu("version_history");
+  await a.get("versions-restore").handlers.click();
+}
+
+test("restoring a version is recoverable and waits for explicit Save with autosave enabled", async () => {
+  const a = await app({"kladje.autosave":"true"});
+  await restoreEarlierVersion(a);
+  assert.equal(a.text(), "earlier text");
+  assert.ok(a.calls.some(([name, args]) => name === "recovery_write" && args.draft.content === "earlier text"));
+  await a.fire(2000);
+  await a.events.blur();
+  await a.fire(8000);
+  assert.match(a.get("notice").textContent, /Autosave paused · restored version/);
+  assert.equal(writes(a), 0);
+  a.dialog.message = (_, options) => {
+    assert.equal(options.title, "Unsaved changes");
+    return "Cancel";
+  };
+  await a.menu("close_window");
+  assert.equal(a.disk.content, "original");
+  assert.ok(!a.calls.some(([name]) => name === "destroy"));
+  await a.menu("save");
+  assert.equal(a.disk.content, "earlier text");
+  a.edit("continued editing");
+  await a.fire(2000);
+  assert.equal(a.disk.content, "continued editing");
+});
+
+test("Undo to the saved text releases the autosave hold after Restore", async () => {
+  const a = await app({"kladje.autosave":"true"});
+  await restoreEarlierVersion(a);
+  a.view.undo = () => a.edit("original");
+  await a.menu("undo");
+  await a.fire(2000);
+  assert.equal(writes(a), 0);
+  a.edit("new edit after undo");
+  await a.fire(2000);
+  assert.equal(a.disk.content, "new edit after undo");
 });
 
 test("Word export asks before replacing a file and reports pictures it left out", async () => {
@@ -1870,11 +1953,63 @@ test("autosave leaves untitled, recovered and undecided documents to an explicit
   await latin.fire(2000);
   await latin.events.blur();
   assert.equal(writes(latin), 0);
+  assert.equal(latin.get("notice").textContent, "Autosave paused · text needs UTF-8 · use Save");
   await latin.fire(50);
   assert.match(latin.get("doc-name").title, /edited/);
   latin.edit("plain again");
   await latin.fire(2000);
   assert.equal(latin.disk.content, "plain again");
+});
+
+test("mixed endings pause autosave with a visible reason", async () => {
+  const a = await app({"kladje.autosave":"true"}, ({disk}) => {
+    disk.content = "a\r\nb\nc";
+    disk.format = {encoding:"utf8", eol:"mixed", separators:"wn"};
+  });
+  noDialogs(a);
+  a.edit("a\nb\nc\nd");
+  await a.fire(2000);
+  assert.equal(writes(a), 0);
+  assert.equal(a.get("notice").textContent, "Autosave paused · line endings need a decision · use Save");
+  assert.ok(a.get("notice").classList.contains("visible"));
+});
+
+test("closing comparison reschedules an autosave blocked by the dialog", async () => {
+  const a = await app({"kladje.autosave":"true"});
+  noDialogs(a);
+  a.api.comparison_text = () => "original";
+  a.edit("my edit");
+  await a.menu("compare_disk");
+  await a.fire(2000);
+  assert.equal(writes(a), 0);
+  a.get("comparison").close();
+  a.events["dialog-close"]();
+  await a.fire(2000);
+  assert.equal(a.disk.content, "my edit");
+});
+
+test("a disk change during comparison is checked before resuming autosave", async () => {
+  const a = await app({"kladje.autosave":"true"});
+  a.api.comparison_text = () => "original";
+  a.edit("my edit");
+  await a.menu("compare_disk");
+  await a.fire(2000);
+  a.disk.version = {target:a.disk.path, digest:"external"};
+  a.disk.content = "edited elsewhere";
+  await a.events.focus();
+  let conflicts = 0;
+  a.dialog.ask = (_, options) => {
+    assert.equal(options.title, "Conflicting changes");
+    conflicts++;
+    return false;
+  };
+  a.get("comparison").close();
+  a.events["dialog-close"]();
+  await a.fire(2000);
+  assert.equal(conflicts, 1);
+  assert.equal(writes(a), 0);
+  assert.equal(a.text(), "my edit");
+  assert.equal(a.disk.content, "edited elsewhere");
 });
 
 test("a refused autosave pauses quietly until an explicit Save or reload settles the file", async () => {
@@ -1923,6 +2058,108 @@ test("with autosave on, Close saves a titled document instead of asking, and sti
   assert.equal(asked, 1);
   assert.ok(!b.calls.some(([cmd]) => cmd === "destroy"));
   assert.equal(b.text(), "cannot be written");
+});
+
+async function openEditedTableGrid(a) {
+  const dialog = a.get("table-grid");
+  let canApply, frozen = false;
+  a.view.setFrozen = value => { frozen = value; };
+  a.view.tableDraft = () => ({});
+  const grid = {
+    get hasEdits() { return dialog.open; },
+    apply() {
+      assert.equal(frozen, false);
+      if (!canApply()) return false;
+      a.edit("applied table");
+      dialog.close();
+      return true;
+    },
+    open(_, validate) {
+      canApply = validate;
+      dialog.showModal();
+    },
+  };
+  a.editorApi.tableGrid = () => grid;
+  await a.menu("table_grid");
+  assert.equal(dialog.open, true);
+  return grid;
+}
+
+test("Close Window protects unapplied table edits, then saves them after Apply", async () => {
+  const a = await app();
+  await openEditedTableGrid(a);
+  a.dialog.message = (_, options) => {
+    assert.equal(options.title, "Unapplied Table Edits");
+    return "Cancel";
+  };
+  await a.menu("close_window");
+  assert.equal(a.get("table-grid").open, true);
+  assert.ok(!a.calls.some(([name]) => name === "destroy"));
+  const prompts = [];
+  a.dialog.message = (_, options) => {
+    prompts.push(options.title);
+    return options.title === "Unapplied Table Edits" ? "Apply" : "Save";
+  };
+  await a.menu("close_window");
+  assert.deepEqual(prompts, ["Unapplied Table Edits", "Unsaved changes"]);
+  assert.equal(a.disk.content, "applied table");
+  assert.ok(a.calls.some(([name]) => name === "destroy"));
+});
+
+test("discarding table edits is provisional until every window agrees to Quit", async () => {
+  const a = await app();
+  const grid = await openEditedTableGrid(a);
+  a.dialog.message = (_, options) => {
+    assert.equal(options.title, "Unapplied Table Edits");
+    return "Discard Table Edits";
+  };
+  await a.events["prepare-quit"]({payload:{epoch:21}});
+  const [, vote] = a.calls.findLast(([name]) => name === "quit_vote");
+  assert.equal(vote.allow, true);
+  assert.equal(vote.draft, null);
+  assert.equal(a.text(), "original");
+  a.events["cancel-quit"]({payload:21});
+  assert.equal(a.get("table-grid").open, true);
+  assert.equal(grid.apply(), true);
+  assert.equal(a.text(), "applied table");
+});
+
+test("a stale table prompt cannot apply edits after Quit is cancelled", async () => {
+  const a = await app();
+  await openEditedTableGrid(a);
+  const opened = gate(), answer = gate();
+  a.dialog.message = (_, options) => {
+    assert.equal(options.title, "Unapplied Table Edits");
+    opened.resolve();
+    return answer.promise;
+  };
+  const quitting = a.events["prepare-quit"]({payload:{epoch:22}});
+  await opened.promise;
+  a.events["cancel-quit"]({payload:22});
+  answer.resolve("Apply");
+  await quitting;
+  assert.equal(a.get("table-grid").open, true);
+  assert.equal(a.text(), "original");
+  assert.ok(!a.calls.some(([name]) => name === "quit_vote"));
+});
+
+test("Quit cancelled during table recovery leaves the applied edits unsaved", async () => {
+  const a = await app({"kladje.autosave": "true"});
+  await openEditedTableGrid(a);
+  const writing = gate(), finish = gate();
+  a.api.recovery_write = () => {
+    writing.resolve();
+    return finish.promise;
+  };
+  a.dialog.message = () => "Apply";
+  const quitting = a.events["prepare-quit"]({payload:{epoch:23}});
+  await writing.promise;
+  a.events["cancel-quit"]({payload:23});
+  finish.resolve();
+  await quitting;
+  assert.equal(a.text(), "applied table");
+  assert.equal(a.disk.content, "original");
+  assert.ok(!a.calls.some(([name]) => name === "quit_vote"));
 });
 
 test("Close Window uses the same dirty-document veto as Quit", async () => {
