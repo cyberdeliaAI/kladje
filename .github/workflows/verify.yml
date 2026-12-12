@@ -1,143 +1,39 @@
-name: Verify macOS editor
+name: Package Kladje v0.7.0
+
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
     inputs:
       signed_preview:
-        description: Build and notarize a private universal macOS test DMG
+        description: Build and verify the macOS and Windows release downloads
         type: boolean
         default: false
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ inputs.signed_preview && '-signed-preview' || '' }}
-  cancel-in-progress: ${{ !inputs.signed_preview }}
 
 permissions:
   contents: read
 
+concurrency:
+  group: kladje-package-v0.7.0
+  cancel-in-progress: false
+
+env:
+  KLADJE_RELEASE_SHA: 26e33a50a905dec516b262e2d89ab0b72fc65126
+
 jobs:
-  frontend:
-    name: Scope and frontend checks
-    if: ${{ !inputs.signed_preview }}
-    runs-on: ubuntu-24.04
-    outputs:
-      full: ${{ steps.scope.outputs.full }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Check whether runtime or verification files changed
-        id: scope
-        shell: bash
-        env:
-          # On a PR, GITHUB_SHA is the tested merge commit. For pushes use the entire push.
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          full=true
-          if [[ -n "$BASE" ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null &&
-             git diff --quiet --no-renames "$BASE" "$GITHUB_SHA" -- . \
-               ':(top,exclude)README.md' ':(top,exclude)docs/MACOS_PREVIEW.md' \
-               ':(top,glob,exclude)docs/planning/*.md' ':(top,glob,exclude)docs/screenshots/*.png'; then
-            full=false
-          fi
-          echo "full=$full" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        if: steps.scope.outputs.full == 'true'
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - name: Check the editor bundle, JavaScript tests and npm advisories
-        if: steps.scope.outputs.full == 'true'
-        run: |
-          npm ci --no-audit
-          npm run build:editor
-          git diff --exit-code -- ui/vendor/editor.js
-          npm test
-          npm audit
-
-  macos:
-    needs: frontend
-    if: needs.frontend.outputs.full == 'true'
-    runs-on: macos-latest
-    env:
-      # The tests, exFAT fixture and Tauri child process all use this toolchain.
-      RUSTUP_TOOLCHAIN: stable
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci --no-audit
-      - uses: ./.github/actions/check-msrv
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets --locked
-      - run: scripts/test-exfat.sh
-      - run: npm run build -- --ci --bundles app -- --locked
-      # The license/OSV check selects the Cargo graph of the current host.
-      - run: node scripts/check-dependencies.mjs --advisories
-
-  linux:
-    name: Compile on ubuntu-24.04
-    needs: frontend
-    if: needs.frontend.outputs.full == 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
-      - uses: ./.github/actions/check-msrv
-
-  windows:
-    name: Compile on windows-latest
-    needs: frontend
-    if: needs.frontend.outputs.full == 'true'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/check-msrv
-
-  verify:
-    name: Verify
-    needs: [frontend, macos, linux, windows]
-    if: always() && !inputs.signed_preview
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Require every applicable check
-        env:
-          FRONTEND: ${{ needs.frontend.result }}
-          FULL: ${{ needs.frontend.outputs.full }}
-          MACOS: ${{ needs.macos.result }}
-          LINUX: ${{ needs.linux.result }}
-          WINDOWS: ${{ needs.windows.result }}
-        run: |
-          case "$FULL" in
-            true) expected=success ;;
-            false) expected=skipped ;;
-            *) exit 1 ;;
-          esac
-          [[ "$FRONTEND" == success && "$MACOS" == "$expected" && "$LINUX" == "$expected" && "$WINDOWS" == "$expected" ]]
-
-  signed-preview:
-    name: Signed universal macOS test DMG
-    if: github.event_name == 'workflow_dispatch' && github.event.repository.private && github.ref_type == 'branch' && inputs.signed_preview
+  release-macos:
+    name: Notarized universal macOS release DMG
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'cyberdeliaAI/kladje' && github.ref == 'refs/heads/release/v0.7.0-build' && inputs.signed_preview
     runs-on: macos-latest
     timeout-minutes: 65
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 3
+      - name: Verify the release source
+        run: |
+          test "$(git rev-parse HEAD~1)" = "$KLADJE_RELEASE_SHA"
+          git diff --exit-code "$KLADJE_RELEASE_SHA" -- . ':(exclude).github/workflows/verify.yml' ':(exclude)scripts/windows-release-smoke.ps1'
+          echo "Release source $KLADJE_RELEASE_SHA" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
@@ -200,7 +96,7 @@ jobs:
           cat "$dmg.sha256" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Kladje-universal-macOS-test
+          name: Kladje-macOS-universal
           path: |
             src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
             src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg.sha256
@@ -217,3 +113,152 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
+
+  release-windows:
+    name: Windows x64 release preview
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'cyberdeliaAI/kladje' && github.ref == 'refs/heads/release/v0.7.0-build' && inputs.signed_preview
+    runs-on: windows-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Verify the release source
+        shell: pwsh
+        run: |
+          if ((git rev-parse 'HEAD~1') -ne $env:KLADJE_RELEASE_SHA) { throw 'Unexpected release source commit.' }
+          git diff --exit-code $env:KLADJE_RELEASE_SHA -- . ':(exclude).github/workflows/verify.yml' ':(exclude)scripts/windows-release-smoke.ps1'
+          if ($LASTEXITCODE -ne 0) { throw 'Build inputs differ from the release commit.' }
+          "Release source $env:KLADJE_RELEASE_SHA" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Build the unsigned x64 installer
+        shell: pwsh
+        run: |
+          npm ci --no-audit
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
+          $config = Join-Path $env:RUNNER_TEMP 'kladje-windows-release.json'
+          @{
+            bundle = @{
+              fileAssociations = @()
+              windows = @{ nsis = @{ installMode = 'currentUser' } }
+            }
+          } | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 $config
+          npm run build -- --ci --target x86_64-pc-windows-msvc --bundles nsis --config $config -- --locked
+      - name: Test the ZIP and installer on Windows x64
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $release = 'src-tauri/target/x86_64-pc-windows-msvc/release'
+          $bundles = @(Get-ChildItem "$release/bundle/nsis" -File -Filter '*-setup.exe')
+          if ($bundles.Count -ne 1) { throw "Expected one NSIS installer, got $($bundles.Count)." }
+          $null = New-Item -ItemType Directory -Path windows-release
+          $file = "Kladje_${version}_windows-x64-preview-setup.exe"
+          $output = "windows-release/$file"
+          Copy-Item -LiteralPath $bundles[0].FullName -Destination $output
+          $installer = Get-Item -LiteralPath $output
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kladje'
+          if (Test-Path -LiteralPath $key) { throw 'Expected no prior Kladje installation for the standalone test.' }
+          $staging = Join-Path $env:RUNNER_TEMP 'kladje-standalone-files'
+          $licenses = Join-Path $staging 'licenses'
+          $null = New-Item -ItemType Directory -Path $staging
+          $null = New-Item -ItemType Directory -Path $licenses
+          $extracted = Join-Path $env:RUNNER_TEMP 'kladje-embedded-executable'
+          & 'C:\Program Files\7-Zip\7z.exe' e $installer.FullName "-o$extracted" 'kladje.exe' -y
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract the bundled executable.' }
+          $bundled = Join-Path $extracted 'kladje.exe'
+          Copy-Item -LiteralPath $bundled -Destination (Join-Path $staging 'Kladje.exe')
+          Copy-Item -LiteralPath LICENSE -Destination (Join-Path $licenses 'LICENSE.txt')
+          Copy-Item -LiteralPath src-tauri/THIRD-PARTY-NOTICES.txt -Destination (Join-Path $licenses 'THIRD-PARTY-NOTICES-RUST.txt')
+          Copy-Item -LiteralPath ui/vendor/THIRD-PARTY-NOTICES.txt -Destination (Join-Path $licenses 'THIRD-PARTY-NOTICES-FRONTEND.txt')
+          Copy-Item -LiteralPath ui/vendor/THIRD-PARTY-NOTICES-DIAGRAMS.txt -Destination $licenses
+          @(
+            "Kladje ${version} for Windows x64"
+            ''
+            'Extract all files into a folder, then open Kladje.exe.'
+            'Requires the Microsoft Edge WebView2 Runtime.'
+            'Kladje stores preferences and recovery data in your Windows user profile.'
+            'Keep this file alongside Kladje.exe.'
+            'To update, close Kladje and extract the new ZIP.'
+            'https://github.com/cyberdeliaAI/kladje/releases'
+          ) | Set-Content -Encoding ascii -LiteralPath (Join-Path $staging 'README-ZIP.txt')
+          $zipName = "Kladje_${version}_windows-x64-preview.zip"
+          $zipOutput = "windows-release/$zipName"
+          Compress-Archive -Path "$staging/*" -DestinationPath $zipOutput
+          $unzipped = Join-Path $env:RUNNER_TEMP 'kladje-zip-smoke'
+          Expand-Archive -LiteralPath $zipOutput -DestinationPath $unzipped
+          $standalone = Join-Path $unzipped 'Kladje.exe'
+          if (!(Test-Path -LiteralPath (Join-Path $unzipped 'README-ZIP.txt'))) { throw 'Missing Windows ZIP guide.' }
+          powershell.exe -NoProfile -NonInteractive -STA -File scripts/windows-release-smoke.ps1 -Editor $standalone
+          if ($LASTEXITCODE -ne 0) { throw 'The extracted Windows ZIP failed its launch and menu test.' }
+          if (Test-Path -LiteralPath $key) { throw 'Running from the ZIP registered Kladje as installed.' }
+          $zipHash = (Get-FileHash -LiteralPath $zipOutput -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$zipHash  $zipName" | Set-Content -Encoding utf8 "$zipOutput.sha256"
+          "Verified direct launch from the Windows ZIP. ZIP SHA-256 $zipHash" >> $env:GITHUB_STEP_SUMMARY
+          $previous = Join-Path $env:RUNNER_TEMP 'Kladje_0.6.1_windows-x64-preview-setup.exe'
+          $previousUrl = 'https://github.com/cyberdeliaAI/kladje/releases/download/v0.6.1/Kladje_0.6.1_windows-x64-preview-setup.exe'
+          Invoke-WebRequest -Uri $previousUrl -OutFile $previous
+          $previousHash = (Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($previousHash -ne '6ecbbf0945390923d9004d1ed1fa9de59d3af809745afdc2aed7b484ec0bef50') {
+            throw 'The previous release did not match the verified checksum.'
+          }
+          $old = Start-Process -FilePath $previous -ArgumentList '/S', '/NS' -PassThru
+          if (!$old.WaitForExit(120000)) { $old.Kill(); throw 'Installation of v0.6.1 timed out.' }
+          if ($old.ExitCode -ne 0) { throw "The v0.6.1 installer returned $($old.ExitCode)." }
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kladje'
+          if ((Get-ItemProperty -LiteralPath $key).DisplayVersion -ne '0.6.1') { throw 'Expected Kladje v0.6.1.' }
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList '/P', '/R', '/UPDATE', '/NS' -PassThru
+          if (!$process.WaitForExit(120000)) {
+            $process.Kill()
+            throw 'The silent installer did not finish within two minutes.'
+          }
+          if ($process.ExitCode -ne 0) { throw "The installer returned $($process.ExitCode)." }
+
+          $registration = Get-ItemProperty -LiteralPath $key
+          if ($registration.DisplayVersion -ne $version) { throw 'The upgrade did not register the new version.' }
+          $installDir = $registration.InstallLocation.Trim('"')
+          $installed = Join-Path $installDir $registration.MainBinaryName
+          if ((Get-FileHash -LiteralPath $bundled).Hash -ne (Get-FileHash -LiteralPath $standalone).Hash) {
+            throw 'The executable in the ZIP differs from the installer payload.'
+          }
+          if ((Get-FileHash -LiteralPath $installed).Hash -ne (Get-FileHash -LiteralPath $bundled).Hash) {
+            throw 'The installed executable differs from the bundled executable.'
+          }
+          $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($installed))
+          try {
+            if ($reader.ReadUInt16() -ne 0x5A4D) { throw 'Missing DOS header.' }
+            $reader.BaseStream.Position = 0x3C
+            $reader.BaseStream.Position = $reader.ReadInt32()
+            if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) {
+              throw 'The installed payload is not Windows AMD64.'
+            }
+          } finally {
+            $reader.Dispose()
+          }
+          $deadline = (Get-Date).AddSeconds(30)
+          do {
+            Start-Sleep -Milliseconds 500
+            $restarted = @(Get-Process -Name kladje -ErrorAction SilentlyContinue | Where-Object {
+              $_.Path -eq $installed -and $_.MainWindowHandle -ne [IntPtr]::Zero
+            })
+          } until ($restarted.Count -gt 0 -or (Get-Date) -ge $deadline)
+          if ($restarted.Count -ne 1) { throw 'The installer did not restart Kladje after the upgrade.' }
+          $null = $restarted[0].CloseMainWindow()
+          if (!$restarted[0].WaitForExit(15000)) { throw 'The restarted editor did not close.' }
+          Write-Output "Verified upgrade from 0.6.1 to $version with restart."
+          powershell.exe -NoProfile -NonInteractive -STA -File scripts/windows-release-smoke.ps1 -Editor $installed
+          if ($LASTEXITCODE -ne 0) { throw 'Windows menu verification failed.' }
+          $sha = (Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $file" | Set-Content -Encoding utf8 "$output.sha256"
+          "Verified x64 installation, document open and Windows menus. Installer SHA-256 $sha" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Kladje-Windows-x64
+          path: windows-release/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
