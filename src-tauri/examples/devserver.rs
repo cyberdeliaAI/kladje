@@ -26,6 +26,7 @@ use serde_json::{json, Value};
 const SHIM: &str = r#"
 (() => {
   const handlers = {};
+  let destination;
   const settings = new BroadcastChannel("kladje-dev-preferences");
   settings.onmessage = event => handlers["preferences-changed"]?.({payload:event.data});
   const call = async (cmd, args) => {
@@ -48,6 +49,8 @@ const SHIM: &str = r#"
     core: {
       invoke: async (cmd, args) => {
         if (cmd === "open_documents") return [];
+        if (cmd === "take_destination") { const target = destination; destination = null; return target; }
+        if (cmd === "choose_folder") return true; // Always the private fixture directory.
         if (cmd === "set_preference") { const result = await call(cmd,args); settings.postMessage(result); return result; }
         if (cmd === "open_document_window") {
           // Browser preview uses fixture files. Exercise native ownership and Quit in the desktop build.
@@ -59,6 +62,7 @@ const SHIM: &str = r#"
         if (cmd === "setup" && location.hash.length > 1) {
           const request = JSON.parse(decodeURIComponent(location.hash.slice(1)));
           const launch = {...request};
+          destination = request.destination;
           if (request.kind === "open") launch.file = await call("read_file",request);
           if (request.kind === "import") launch.content = await call("import_file",request);
           if (request.kind === "template") launch.content = (await call("read_file",request)).content;
@@ -279,8 +283,15 @@ fn invoke(
                 serde_json::from_value(args["seed"].clone()).map_err(|e| e.to_string())?
             )?)
         }
+        "folder_contents" => json!(kladje::folders::contents(
+            fixtures,
+            &serde_json::from_value::<Vec<String>>(args["children"].clone())
+                .map_err(|e| e.to_string())?,
+            &text("query"),
+            || false,
+        )?),
         "document_ready"
-        | "take_fragment"
+        | "cancel_folder_search"
         | "cancel_close"
         | "accept_reload"
         | "set_menu_checks"

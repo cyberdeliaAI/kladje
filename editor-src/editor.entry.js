@@ -40,7 +40,7 @@ import {
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown";
 import { syntaxHighlighting, syntaxTree, indentUnit, toggleFold, foldAll, unfoldAll, codeFolding } from "@codemirror/language";
 import { diff } from "@codemirror/merge";
-import { search, searchKeymap, openSearchPanel, SearchQuery, setSearchQuery, highlightSelectionMatches } from "@codemirror/search";
+import { search, searchKeymap, gotoLine, selectNextOccurrence, openSearchPanel, SearchQuery, setSearchQuery, highlightSelectionMatches } from "@codemirror/search";
 import { tags as t, tagHighlighter } from "@lezer/highlight";
 
 // Tokens get class names; the colours live in app.css so themes are pure CSS.
@@ -100,7 +100,7 @@ function create(parent, options = {}) {
     pairs.of(pairKeys),
     modes.of(modeExtensions),
     codeFolding(),
-    EditorState.phrases.of({next:"Next",previous:"Previous",replace:"Replace","replace all":"Replace all","match case":"Match case","by word":"Whole word"}),
+    EditorState.phrases.of({"Go to line":"Go to Line", go:"Go", next:"Next",previous:"Previous",replace:"Replace","replace all":"Replace all","match case":"Match case","by word":"Whole word"}),
 
     keymap.of([
       {key: "Tab", run(view) {
@@ -326,6 +326,8 @@ function create(parent, options = {}) {
     selectedText() { return view.state.selection.ranges.map(r=>view.state.sliceDoc(r.from,r.to)).join("\n"); },
     pasteText(text) { view.dispatch(view.state.replaceSelection(text),{userEvent:"input.paste",scrollIntoView:true}); },
     fold() { toggleFold(view); view.focus(); },
+    promptLine() { view.focus(); gotoLine(view); },
+    selectNext() { view.focus(); selectNextOccurrence(view); },
     findSelection() {
       const selected=view.state.sliceDoc(view.state.selection.main.from,view.state.selection.main.to);
       openSearchPanel(view);

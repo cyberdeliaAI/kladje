@@ -26,7 +26,7 @@ async function app(initial = {}, configure = () => {}, drawImage, platform = "")
       toggle(c, on = !set.has(c)) { if (on) set.add(c); else set.delete(c); return on; }, contains: c => set.has(c) }; })(),
     removeAttribute(k) { delete this.attrs[k]; },
     firstElementChild: {}, content: { childNodes: [], querySelectorAll: () => [] }, append() {}, replaceChildren(...nodes) { this.children = nodes; }, show() { this.open = true; }, showModal() { this.open = true; }, close() { this.open = false; },
-    attrs: {}, handlers: {}, setSelectionRange(from, to) { this.selection = [from, to]; }, setAttribute(k,v) { this.attrs[k]=v; }, getAttribute(k) { return this.attrs[k]; }, focus() {}, scrollIntoView() {},
+    value: "", select() {}, attrs: {}, handlers: {}, setSelectionRange(from, to) { this.selection = [from, to]; }, setAttribute(k,v) { this.attrs[k]=v; }, getAttribute(k) { return this.attrs[k]; }, focus() {}, scrollIntoView() {},
     addEventListener(k,f) { this.handlers[k]=f; }, querySelector: () => null, querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0 }),
   });
   const rendered = [], comparisons = [];
@@ -53,7 +53,7 @@ async function app(initial = {}, configure = () => {}, drawImage, platform = "")
     set_preference({key,value}) {nativeSettings[key]=value; return {revision:++prefRevision,values:{...nativeSettings}};},
     watch_document: () => false,
     file_stamp: () => disk.version && {target:disk.path, change:disk.version.digest},
-    take_fragment() {}, document_ready() {}, accept_reload() {}, begin_close:()=>true, cancel_close() {},
+    folder_contents: () => ({entries:[]}), cancel_folder_search() {}, take_destination() {}, document_ready() {}, accept_reload() {}, begin_close:()=>true, cancel_close() {},
     diagram_sources: () => [], store_diagrams() {},
     update_history({change,seed}) {
       history ||= structuredClone(seed);
@@ -134,6 +134,7 @@ async function app(initial = {}, configure = () => {}, drawImage, platform = "")
   if (drawImage) context.KladjeDiagrams = { create: () => ({image:drawImage}) };
   else vm.runInContext(source("diagrams.js"),context);
   vm.runInContext(source("preferences.js"),context);
+  vm.runInContext(source("navigation.js"),context);
   vm.runInContext(source("app.js"),context);
   await ready.promise;
   async function fire(delay, callback = null) {
@@ -2676,4 +2677,152 @@ test("document check discards a result if the source changed while files were in
   await start.promise; a.edit("new text"); finish.resolve(); await checking;
   assert.equal(messages,0);
   assert.match(a.get("notice").textContent,/changed/);
+});
+
+test("new windows, templates and imports expose the editor without changing Preview Only elsewhere", async () => {
+  for (const launch of [{kind:"new"}, {kind:"template", content:"notes"}, {kind:"import", path:"/a.docx", content:"imported"}]) {
+    const a = await app({"kladje.view":'"preview"'}, ({api}) => { api.setup = () => ({launch}); });
+    assert.equal(a.get("app").dataset.view, "split");
+    assert.equal(a.get("editor-pane").inert, false);
+    assert.equal(a.settings().view, "preview");
+    assert.equal(a.text(), launch.content || "");
+    assert.ok(!a.calls.some(([cmd,args]) => cmd === "set_preference" && args.key === "view"));
+    await a.menu("view_preview");
+    assert.equal(a.get("app").dataset.view, "preview");
+  }
+  const saved = await app({"kladje.view":'"preview"'});
+  assert.equal(saved.get("app").dataset.view, "preview");
+  const blank = await app({"kladje.view":'"editor"'}, ({api}) => { api.setup = () => ({}); });
+  assert.equal(blank.get("app").dataset.view, "editor");
+});
+
+test("Quick Open includes nearby notes once and opens a fuzzy match outside recent history", async () => {
+  const a = await app({"kladje.recent": '["/notes/Café du port.md"]'});
+  a.api.open_documents = () => [{label:"main", path:"/notes/a.md", title:"a.md"}];
+  a.api.folder_contents = () => ({entries:[
+    {name:"a.md",path:"/notes/a.md"}, {name:"Café du port.md",path:"/notes/Café du port.md"},
+    {name:"Projects",path:"/notes/Projects",directory:true}, {name:"Tide journal.md",path:"/notes/Tide journal.md"},
+  ]});
+  a.api.open_document_window = () => {};
+  await a.menu("quick_open");
+  const filter = a.get("quick-open-filter");
+  const results = a.get("quick-open-results");
+  assert.equal(results.children.length, 3);
+  for (const needle of ["cafe", "tdjrn"]) {
+    filter.value = needle;
+    filter.handlers.input();
+    assert.equal(results.children.length, 1);
+  }
+  await a.get("quick-open-form").handlers.submit({preventDefault() {}});
+  const request = a.calls.findLast(([name]) => name === "open_document_window")[1].request;
+  assert.equal(request.path, "/notes/Tide journal.md");
+  assert.equal(a.history().paths[0], request.path);
+});
+
+test("a late folder listing cannot leak into a later Quick Open", async () => {
+  const a = await app(), old = gate();
+  a.api.open_documents = () => [];
+  a.api.folder_contents = () => old.promise;
+  await a.menu("quick_open");
+  a.get("quick-open").close();
+  a.get("quick-open").handlers.close();
+  a.api.folder_contents = () => ({entries:[]});
+  await a.menu("quick_open");
+  old.resolve({entries:[{name:"old.md",path:"/notes/old.md"}]});
+  await new Promise(setImmediate);
+  assert.equal(a.get("quick-open-results").children.length, 1);
+});
+
+test("command ranking prefers contiguous titles, supports initials and routes both editor commands", async () => {
+  const a = await app();
+  const commands = ["Go to Line…", "Select Next Occurrence", "Focus Mode", "Focus"];
+  a.api.menu_commands = () => commands.map((title,i) => ({title,id:["goto_line","select_next","focus_mode","focus"][i],path:["Edit"]}));
+  const called = [];
+  a.view.promptLine = () => called.push("line");
+  a.view.selectNext = () => called.push("next");
+  for (const [needle, id] of [["gtln","goto_line"], ["sno","select_next"], ["focus","focus"]]) {
+    await a.menu("command_palette");
+    const input = a.get("command-palette-filter");
+    input.value = needle;
+    input.handlers.input();
+    assert.equal(a.get("command-palette-results").children[0].dataset.command, id);
+    if (id !== "focus") await a.get("command-palette-form").handlers.submit({preventDefault() {}});
+  }
+  assert.deepEqual(called, ["line","next"]);
+});
+
+test("Files and Outline share one panel and switching cancels a stale recursive search", async () => {
+  const a = await app();
+  const old = gate();
+  a.api.document_headings = () => [{text:"Notes",level:1,line:1}];
+  a.api.folder_contents = ({query,children}) => query ? old.promise : {folder:"/notes",entries:
+    children.length ? [] : [{name:"Drafts",path:"/notes/Drafts",directory:true}]};
+  await a.menu("files");
+  assert.equal(a.get("app").dataset.outline, "true");
+  assert.equal(a.get("heading-form").hidden, true);
+  await a.get("folder-entries").children[0].handlers.click();
+  assert.equal(a.get("folder-up").hidden, false);
+  assert.equal(a.get("folder-title").textContent, "Drafts");
+  await a.get("folder-up").handlers.click();
+  assert.equal(a.get("folder-up").hidden, true);
+  const input = a.get("folder-query");
+  input.value = "needle";
+  input.handlers.input();
+  const searching = a.fire(250);
+  await a.menu("document_outline");
+  assert.equal(a.get("folder-entries").children.length, 0);
+  assert.ok(a.calls.some(([name]) => name === "cancel_folder_search"));
+  old.resolve({folder:"/notes",entries:[{name:"a.md",path:"/notes/a.md",line:2,excerpt:"needle"}]});
+  await searching;
+  assert.equal(a.get("folder-entries").children.length, 0);
+  assert.equal(a.get("heading-list").children.length, 1);
+  assert.equal(a.get("files-panel").hidden, true);
+  await a.menu("document_outline");
+  assert.equal(a.get("outline").open, false);
+});
+
+test("folder hits jump locally or route to a line in another window and preserve dirty text", async () => {
+  const a = await app();
+  const lines = [];
+  a.view.goToLine = line => lines.push(line);
+  a.api.open_document_window = () => {};
+  a.api.folder_contents = ({query}) => ({folder:"/notes",entries:query ? [
+    {name:"a.md",path:"/notes/a.md",line:1,excerpt:"original"},
+    {name:"nested/b.md",path:"/notes/nested/b.md",line:42,excerpt:"original"},
+  ] : []});
+  a.edit("my local changes");
+  await a.menu("find_folder");
+  const field = a.get("folder-query");
+  field.value = "original";
+  field.handlers.input();
+  await a.fire(250);
+  const hits = a.get("folder-entries").children;
+  await hits[0].handlers.click();
+  assert.deepEqual(lines, [1]);
+  await hits[1].handlers.click();
+  const req = a.calls.findLast(([cmd]) => cmd === "open_document_window")[1].request;
+  assert.equal(req.path, "/notes/nested/b.md");
+  assert.equal(req.destination.line, 42);
+  a.api.take_destination = () => ({line:3});
+  a.events["document-destination"]();
+  await new Promise(setImmediate);
+  assert.deepEqual(lines, [1,3]);
+  assert.equal(a.text(),"my local changes");
+  assert.ok(!a.calls.some(([cmd]) => cmd === "write_file"));
+});
+
+test("choosing a folder is optional and cancelling never replaces the current document", async () => {
+  const a = await app({}, ({api}) => { api.setup = () => ({launch:{kind:"new"}}); });
+  a.api.choose_folder = () => false;
+  await a.menu("open_folder");
+  assert.ok(!a.get("outline").open);
+  await a.menu("files");
+  assert.equal(a.get("folder-empty").hidden, false);
+  a.api.choose_folder = () => true;
+  a.api.folder_contents = () => ({folder:"/work",entries:[]});
+  await a.menu("open_folder");
+  assert.equal(a.get("folder-title").textContent,"work");
+  assert.equal(a.get("folder-empty").hidden,true);
+  assert.equal(a.text(),"");
+  assert.equal(a.get("doc-name").title,"Not saved yet");
 });

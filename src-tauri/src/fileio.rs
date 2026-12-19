@@ -45,16 +45,17 @@ pub struct Opened {
     pub version: Version,
 }
 
+pub(crate) fn document_extension(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| {
+        ["md", "markdown", "mdown", "mkd", "mdx", "txt"]
+            .iter()
+            .any(|candidate| ext.eq_ignore_ascii_case(candidate))
+    })
+}
+
 pub fn markdown_path(path: &Path) -> Result<(), String> {
-    let ext = path
-        .extension()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_ascii_lowercase();
-    if matches!(
-        ext.as_str(),
-        "" | "md" | "markdown" | "mdown" | "mkd" | "mdx" | "txt"
-    ) {
+    // An explicitly opened document can also have no extension.
+    if path.extension().is_none_or(|ext| ext.is_empty()) || document_extension(path) {
         Ok(())
     } else {
         Err(format!("“{}” is not a supported text document. Open Markdown or plain text, or import HTML and Word files.", storage::document_name(path)))
@@ -141,7 +142,7 @@ fn valid_text(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn decode(bytes: Vec<u8>) -> Result<Decoded, String> {
+pub(crate) fn decode(bytes: Vec<u8>) -> Result<Decoded, String> {
     use Encoding::*;
     let invalid = || "Invalid text encoding. The original file has been left untouched.".to_owned();
     let (text, encoding) = if let Some(raw) = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]) {

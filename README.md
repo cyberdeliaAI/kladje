@@ -1,6 +1,6 @@
 <h1><img src="docs/kladje-wordmark-panel.svg" alt="Kladje" width="240"></h1>
 
-Kladje is a lightweight Markdown editor for macOS, with a Windows preview. Open a note, start writing, and see the finished page beside your text. When a draft grows, use the outline to jump between sections. Your documents stay in the folders you choose, as ordinary Markdown files you can open in any editor.
+Kladje is a lightweight Markdown editor for macOS, with a Windows preview. Open a note, start writing, and see the finished page beside your text. Switch between Files and Outline to search a folder of notes or jump between sections of a long draft. Your documents stay in the folders you choose, as ordinary Markdown files you can open in any editor.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/outline-dark.png">

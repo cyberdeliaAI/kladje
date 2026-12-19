@@ -70,7 +70,7 @@ pub(crate) fn relative(src: &str) -> Option<PathBuf> {
 // Pin each directory while opening the next component. A symlink in a supplied
 // image path cannot redirect a read outside the document folder.
 #[cfg(unix)]
-fn open_relative(root: &Path, relative: &Path) -> io::Result<File> {
+pub(crate) fn open_relative(root: &Path, relative: &Path) -> io::Result<File> {
     use std::ffi::CString;
     use std::os::fd::{AsRawFd, FromRawFd};
     use std::os::unix::ffi::OsStrExt;
@@ -96,7 +96,7 @@ fn open_relative(root: &Path, relative: &Path) -> io::Result<File> {
 }
 
 #[cfg(windows)]
-fn open_relative(root: &Path, relative: &Path) -> io::Result<File> {
+pub(crate) fn open_relative(root: &Path, relative: &Path) -> io::Result<File> {
     use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
     let root = root.canonicalize()?;

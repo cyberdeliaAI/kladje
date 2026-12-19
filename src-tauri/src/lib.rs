@@ -5,6 +5,7 @@ pub mod bundle;
 pub mod docx;
 pub mod export;
 pub mod fileio;
+pub mod folders;
 pub mod history;
 pub mod import;
 pub mod markdown;
