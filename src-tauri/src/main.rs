@@ -5,6 +5,7 @@ mod disk_watch;
 mod documents;
 #[cfg(any(target_os = "macos", windows))]
 mod editor_context_menu;
+mod folder_commands;
 mod updater;
 mod window_geometry;
 use documents::{Decision, Documents, Launch, Request, Route};
@@ -631,7 +632,7 @@ fn open_document_window(
                     window.unminimize().map_err(|e| e.to_string())?;
                 }
                 window.set_focus().map_err(|e| e.to_string())?;
-                app.emit_to(label.as_str(), "document-fragment", ())
+                app.emit_to(label.as_str(), "document-destination", ())
                     .map_err(|e| e.to_string())?;
             }
             Ok(())
@@ -657,8 +658,11 @@ fn configure_document(_window: &WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn take_fragment(window: WebviewWindow, docs: Windows<'_>) -> Result<Option<String>, String> {
-    Ok(lock(&docs)?.get(window.label())?.fragment.take())
+fn take_destination(
+    window: WebviewWindow,
+    docs: Windows<'_>,
+) -> Result<Option<documents::Destination>, String> {
+    Ok(lock(&docs)?.get(window.label())?.destination.take())
 }
 
 /// Opens the system print dialog, which is also how a PDF is produced.
@@ -1209,6 +1213,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
     let mut file = file
         .item(&item("new_template", "New from Template…", None)?)
         .item(&item("open", "Open…", Some("CmdOrCtrl+O"))?)
+        .item(&item("open_folder", "Open Folder…", None)?)
         .item(&item(
             "quick_open",
             "Quick Open…",
@@ -1262,7 +1267,28 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
             "Jump to Heading…",
             Some("CmdOrCtrl+Shift+J"),
         )?)
+        // On Windows and Linux, Ctrl+Alt+G is AltGr+G, which types ']' on
+        // several keyboard layouts. Ctrl+G is the usual shortcut there.
+        .item(&item(
+            "goto_line",
+            "Go to Line…",
+            Some(if cfg!(target_os = "macos") {
+                "Cmd+Alt+G"
+            } else {
+                "Ctrl+G"
+            }),
+        )?)
         .item(&item("find", "Find and Replace…", Some("CmdOrCtrl+F"))?)
+        .item(&item(
+            "find_folder",
+            "Find in Folder…",
+            Some("CmdOrCtrl+Shift+F"),
+        )?)
+        .item(&item(
+            "select_next",
+            "Select Next Occurrence",
+            Some("CmdOrCtrl+D"),
+        )?)
         .item(&item(
             "find_selection",
             "Use Selection for Find",
@@ -1423,6 +1449,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
             Some("CmdOrCtrl+Alt+R"),
         )?)
         .item(&item("check_document", "Check Document…", None)?)
+        .item(&check("files", "Files", None)?)
         .item(&check("document_outline", "Document Outline", None)?)
         .item(&check("focus_mode", "Focus Mode", Some("CmdOrCtrl+Alt+P"))?)
         .item(&check(
@@ -1616,7 +1643,10 @@ fn main() {
             setup,
             open_documents,
             open_document_window,
-            take_fragment,
+            take_destination,
+            folder_commands::choose_folder,
+            folder_commands::folder_contents,
+            folder_commands::cancel_folder_search,
             document_ready,
             quit_vote,
             take_pending_open,

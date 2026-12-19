@@ -50,7 +50,9 @@ pub enum Target {
 }
 
 #[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuickOpenPreview {
+    pub online_only: bool,
     pub html: String,
     pub truncated: bool,
 }
@@ -245,7 +247,13 @@ impl Renderer {
         path: &Path,
         line_breaks: bool,
     ) -> Result<QuickOpenPreview, String> {
-        let excerpt = crate::fileio::document_excerpt(path)?;
+        let Some(excerpt) = crate::fileio::document_excerpt(path)? else {
+            return Ok(QuickOpenPreview {
+                online_only: true,
+                html: String::new(),
+                truncated: false,
+            });
+        };
         let rendered = self.render_with_breaks(
             &excerpt.markdown,
             Target::QuickOpen,
@@ -254,6 +262,7 @@ impl Renderer {
             line_breaks,
         )?;
         Ok(QuickOpenPreview {
+            online_only: false,
             html: rendered.html,
             truncated: excerpt.truncated,
         })
@@ -930,6 +939,12 @@ fn sanitizer(
                     return Some(Cow::Owned(asset.token.clone()));
                 }
             }
+            if target == Target::QuickOpen
+                && !value.starts_with("data:")
+                && !crate::images::available_for_preview(value, source.as_deref()?)
+            {
+                return None;
+            }
             let url =
                 crate::images::source_url(value, source.as_deref(), remote, &mut totals.remaining);
             if url.is_some() {
@@ -1216,6 +1231,7 @@ mod tests {
         let renderer = Renderer::new();
         let preview = renderer.quick_open_preview(&path, true).unwrap();
         let html = preview.html;
+        assert!(!preview.online_only);
         assert!(!preview.truncated);
         assert!(html.contains("<h1>Notes</h1>"), "{html}");
         assert!(html.contains("<strong>Bold</strong><br"), "{html}");

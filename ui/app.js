@@ -130,7 +130,8 @@
     applyPreviewButtons();
     syncChecks();
   }
-  let sidebarOpen = false;
+  let sidebarOpen = false, sidebarPage = null, outlineModal = false;
+  const outlineVisible = () => sidebarOpen && sidebarPage === "outline";
   // Writing to the original file without being asked is opt-in. A save that
   // fails or needs a decision pauses it until an explicit Save settles things.
   const AUTOSAVE_IDLE = 2000;
@@ -145,7 +146,7 @@
   let checkUpdate = Promise.resolve();
   function syncChecks() {
     const checked = ["view_" + viewMode, "theme_" + themeSetting];
-    for (const [id, enabled] of Object.entries({sync_scroll:syncEnabled, gutter, wrap, measure, document_outline:sidebarOpen, format_bar:writing.formatBar, preview_buttons:previewButtons, focus_mode:writing.focusParagraph})) {
+    for (const [id, enabled] of Object.entries({sync_scroll:syncEnabled, gutter, wrap, measure, document_outline:outlineVisible(), files:sidebarOpen && sidebarPage === "files", format_bar:writing.formatBar, preview_buttons:previewButtons, focus_mode:writing.focusParagraph})) {
       if (enabled) checked.push(id);
     }
     $("outline-toggle").setAttribute("aria-pressed", String(sidebarOpen));
@@ -289,6 +290,10 @@
   let quickOpenEntries = [], quickOpenShown = [], quickOpenActive = -1;
   let quickOpenPreviewTimer = 0, quickOpenPreviewRequest = 0;
 
+  function showOnlineOnly() {
+    quickOpenExcerpt.textContent = "Online only — open to download.";
+  }
+
   function previewQuickOpen(entry) {
     clearTimeout(quickOpenPreviewTimer);
     const request = ++quickOpenPreviewRequest;
@@ -300,6 +305,7 @@
       quickOpenExcerpt.textContent = "This document has no saved preview.";
       return;
     }
+    if (entry.onlineOnly) return showOnlineOnly();
     quickOpenExcerpt.textContent = "Loading preview…";
     quickOpenPreviewTimer = setTimeout(async () => {
       let rendered;
@@ -310,6 +316,7 @@
         return;
       }
       if (request !== quickOpenPreviewRequest || !quickOpen.open) return;
+      if (rendered.onlineOnly) return showOnlineOnly();
       if (!rendered.html.trim()) {
         quickOpenExcerpt.textContent = "No text to preview.";
         return;
@@ -347,12 +354,9 @@
     if (scroll) option.scrollIntoView({block:"nearest"});
   }
 
-  function filterQuickOpen() {
-    const words = quickOpenFilter.value.normalize().toLocaleLowerCase().trim().split(/\s+/u);
-    quickOpenShown = quickOpenEntries.filter(entry => {
-      const haystack = `${entry.name} ${entry.path || ""}`.normalize().toLocaleLowerCase();
-      return words.every(word => haystack.includes(word));
-    });
+  function filterQuickOpen(keep = null) {
+    quickOpenShown = KladjeNavigation.rank(quickOpenEntries, quickOpenFilter.value,
+      entry => entry.name, entry => entry.path || "");
     quickOpenResults.replaceChildren(...quickOpenShown.map((entry, index) => {
       const option = document.createElement("div");
       option.id = "quick-open-result-" + index;
@@ -366,8 +370,8 @@
       const detail = document.createElement("span");
       detail.className = "quick-open-result-detail";
       const location = entry.path ? dirname(entry.path) : "";
-      const status = !entry.label ? "" : entry.label === appWindow.label ? "Current document" : "Open";
-      detail.textContent = [location, status].filter(Boolean).join(" · ");
+      const status = !entry.label ? entry.nearby ? "In folder" : "" : entry.label === appWindow.label ? "Current document" : "Open";
+      detail.textContent = [location, status, entry.onlineOnly ? "Online only" : ""].filter(Boolean).join(" · ");
       option.append(name, detail);
       option.addEventListener("click", () => {
         selectQuickOpen(index, false);
@@ -382,9 +386,10 @@
     $("quick-open-go").disabled = !count;
     quickOpenStatus.classList.toggle("sr-only", Boolean(count));
     quickOpenStatus.textContent = count ? `${count} document${count === 1 ? "" : "s"}`
-      : quickOpenEntries.length ? "No matching documents." : "No open or recent documents.";
+      : quickOpenEntries.length ? "No matching documents." : "No documents to show.";
     quickOpenResults.scrollTop = 0;
-    selectQuickOpen(count ? 0 : -1, false);
+    const index = keep ? quickOpenShown.indexOf(keep) : -1;
+    selectQuickOpen(count ? Math.max(index, 0) : -1, index > 0);
   }
 
   async function showQuickOpen() {
@@ -392,16 +397,29 @@
     const [open] = await Promise.all([invoke("open_documents"), updateHistory({kind:"read"})]);
     if (closing || modalOpen()) return;
     open.sort((a, b) => Number(b.label === appWindow.label) - Number(a.label === appWindow.label));
-    const openPaths = new Set(open.map(entry => entry.path));
+    const key = path => path && onWindows ? path.replaceAll("/", "\\").toLowerCase() : path;
+    const openPaths = new Set(open.map(entry => key(entry.path)));
     quickOpenEntries = [
       ...open.map(entry => ({...entry, name:entry.path ? basename(entry.path)
         : entry.title.replace(/ — Kladje$/u, "").replace(/^• /u, "") || "Untitled"})),
-      ...recentPaths().filter(path => !openPaths.has(path)).map(path => ({path, name:basename(path)})),
+      ...recentPaths().filter(path => !openPaths.has(key(path))).map(path => ({path, name:basename(path)})),
     ];
     quickOpenFilter.value = "";
     filterQuickOpen();
     quickOpen.showModal();
     quickOpenFilter.focus();
+    // Show open and recent documents immediately, even on a slow volume.
+    const entries = quickOpenEntries;
+    const known = new Set(entries.map(entry => key(entry.path)));
+    invoke("folder_contents", {children:[], query:""}).then(result => {
+      if (!quickOpen.open || entries !== quickOpenEntries) return;
+      const nearby = result.entries.filter(entry => !entry.directory && !known.has(key(entry.path)));
+      if (!nearby.length) return;
+      // Enter must open the highlighted document, even if a nearby file now ranks higher.
+      const keep = quickOpenActive >= 0 ? quickOpenShown[quickOpenActive] : null;
+      entries.push(...nearby.map(entry => ({...entry, nearby:true})));
+      filterQuickOpen(keep);
+    }).catch(report);
   }
 
   async function chooseQuickOpen(index) {
@@ -411,7 +429,7 @@
     if (entry.label && entry.label === appWindow.label) return;
     await runFileAction(() => entry.label
       ? openWindow({kind:"focus", label:entry.label})
-      : openRecent(entry.path));
+      : entry.nearby ? openOrImport(entry.path) : openRecent(entry.path));
   }
 
   // ---------------------------------------------------------------- command palette
@@ -453,11 +471,8 @@
   }
 
   function filterPalette() {
-    const words = paletteFilter.value.normalize().toLocaleLowerCase().trim().split(/\s+/u).filter(Boolean);
-    const matches = paletteCommands.filter(command => words.every(word => command.haystack.includes(word)));
-    // Commands whose own name matches come before those found through their menu.
-    const named = command => words.every(word => command.name.includes(word));
-    paletteShown = [...matches.filter(named), ...matches.filter(command => !named(command))];
+    paletteShown = KladjeNavigation.rank(paletteCommands, paletteFilter.value,
+      command => command.title, command => command.path.join(" "));
     paletteResults.replaceChildren(...paletteShown.map((command, index) => {
       const option = document.createElement("div");
       option.id = "command-palette-result-" + index;
@@ -498,11 +513,7 @@
     if (initializing || palette.open) return;
     const commands = await invoke("menu_commands");
     if (closing || modalOpen()) return;
-    paletteCommands = commands.map(command => ({
-      ...command,
-      name: command.title.normalize().toLocaleLowerCase(),
-      haystack: `${command.title} ${command.path.join(" ")}`.normalize().toLocaleLowerCase(),
-    }));
+    paletteCommands = commands;
     paletteFilter.value = "";
     filterPalette();
     palette.showModal();
@@ -537,7 +548,7 @@
     selectPalette(-1, false);
   });
 
-  quickOpenFilter.addEventListener("input", filterQuickOpen);
+  quickOpenFilter.addEventListener("input", () => filterQuickOpen());
   quickOpenFilter.addEventListener("keydown", event => {
     if (event.isComposing || !["ArrowDown", "ArrowUp"].includes(event.key) || !quickOpenShown.length) return;
     event.preventDefault();
@@ -617,7 +628,7 @@
     onFormatting: updateFormatState,
     onSelection: () => {
       schedule("stats", updateStats, 60);
-      if (sidebarOpen) schedule("outlineFollow", followOutline, 120);
+      if (outlineVisible()) schedule("outlineFollow", followOutline, 120);
     },
     onStatistics: () => schedule("stats", updateStats, 60),
   });
@@ -635,7 +646,7 @@
       restoredVersionPending = false;
       setAutosaveNotice();
     }
-    if (sidebarOpen) schedule("sidebar", refreshSidebar, 500);
+    if (outlineVisible()) schedule("sidebar", refreshSidebar, 500);
     if (els.notice.textContent === "Saved") {
       els.notice.classList.remove("visible");
       els.notice.textContent = "";
@@ -915,6 +926,7 @@
     if (stateLabel.textContent !== stateText) stateLabel.textContent = stateText;
     els.docName.title = (doc.path || "Not saved yet") + (dirty ? " — edited" : "");
     if (representedPath !== doc.path) {
+      files.pathChanged();
       representedPath = doc.path;
       const path = doc.path;
       watchingDisk = false;
@@ -987,11 +999,11 @@
     applyTheme();
   }
 
-  function setView(mode) {
+  function setView(mode, remember = true) {
     viewMode = ["editor", "split", "preview"].includes(mode) ? mode : "split";
     els.app.dataset.view = viewMode;
     syncChecks();
-    store.set("view", viewMode);
+    if (remember) store.set("view", viewMode);
     for (const button of els.viewSwitch.children) {
       button.setAttribute("aria-pressed", String(button.dataset.view === viewMode));
     }
@@ -1612,7 +1624,7 @@
   // The side panel marks the section that holds the cursor. While the list is
   // being browsed, or shows filtered or outdated headings, it stays put.
   function followOutline(force = false) {
-    if (!sidebarOpen || headingFilter.value.trim() || !outlineSnapshot || !session.isCurrent(outlineSnapshot)) return;
+    if (!outlineVisible() || headingFilter.value.trim() || !outlineSnapshot || !session.isCurrent(outlineSnapshot)) return;
     const line = editor.cursor().line;
     let current = -1;
     headingShown.forEach((row, index) => { if (row.line <= line) current = index; });
@@ -1637,7 +1649,12 @@
   }
 
   async function jumpToHeading() {
-    if (sidebarOpen) { headingFilter.focus(); headingFilter.select(); return; }
+    if (sidebarOpen) {
+      if (!outlineVisible()) await showSidebar("outline");
+      headingFilter.focus();
+      headingFilter.select();
+      return;
+    }
     if (initializing || outline.open) return;
     const snapshot = session.snapshot();
     const rows = await invoke("document_headings", {markdown: snapshot.content});
@@ -1647,26 +1664,27 @@
     headingPage = 0;
     headingFilter.value = "";
     filterHeadings();
+    outlineModal = true;
     outline.showModal();
     headingFilter.focus();
   }
   const narrowOutline = window.matchMedia("(max-width: 800px)");
   let headingRequest = 0, sidebarBusy = false, sidebarAgain = false;
   async function refreshSidebar() {
-    if (!sidebarOpen) return;
+    if (!outlineVisible()) return;
     if (sidebarBusy) { sidebarAgain = true; return; }
     sidebarBusy = true;
     const request = ++headingRequest;
     const snapshot = session.snapshot();
     try {
       const rows = await invoke("document_headings", {markdown:snapshot.content});
-      if (!sidebarOpen || request !== headingRequest || !session.isCurrent(snapshot)) return;
+      if (!outlineVisible() || request !== headingRequest || !session.isCurrent(snapshot)) return;
       headingRows = rows;
       outlineSnapshot = snapshot;
       headingPage = 0;
       filterHeadings();
     } catch (error) {
-      if (!sidebarOpen || request !== headingRequest || !session.isCurrent(snapshot)) return;
+      if (!outlineVisible() || request !== headingRequest || !session.isCurrent(snapshot)) return;
       headingRows = [];
       outlineSnapshot = null;
       filterHeadings();
@@ -1682,45 +1700,96 @@
     editor.remeasure();
     scheduleScrollSync(activePane);
   }
+  const files = KladjeNavigation.createFiles({
+    $, invoke, svgIcon, currentPath: () => doc.path, onError:showError,
+    open: entry => runFileAction(async () => {
+      if (!sidebarOpen) hideOutline();
+      if (entry.path === doc.path) {
+        if (entry.line) jumpToSource(entry.line);
+        else focusDocument();
+        return;
+      }
+      await openWindow({kind:"open", path:entry.path, destination:entry.line ? {line:entry.line} : null});
+    }),
+  });
+  function setSidebarPage(page) {
+    if (sidebarPage === "files") files.hide();
+    sidebarPage = page;
+    ++headingRequest;
+    clearTimeout(timers.sidebar);
+    $("sidebar-switch").hidden = !page;
+    $("outline-title").hidden = !!page;
+    $("outline-title").textContent = !page ? "Jump to Heading" : page === "files" ? "Files" : "Outline";
+    $("outline-close").hidden = !page;
+    $("sidebar-files").setAttribute("aria-pressed", String(page === "files"));
+    $("sidebar-outline").setAttribute("aria-pressed", String(page === "outline"));
+    $("heading-form").hidden = page === "files";
+    $("files-panel").hidden = page !== "files";
+    syncChecks();
+  }
   function hideOutline() {
     if (sidebarOpen) {
       sidebarOpen = false;
-      ++headingRequest;
-      clearTimeout(timers.sidebar);
       els.app.dataset.outline = "false";
-      $("outline-title").textContent = "Jump to Heading";
-      syncChecks();
       remeasureAfterOutlineChange();
     }
+    setSidebarPage(null);
     outline.close();
   }
   function focusDocument() {
     if (viewMode === "preview") els.previewPane.focus();
     else editor.focus();
   }
-  async function toggleSidebar() {
-    if (sidebarOpen) { hideOutline(); focusDocument(); return; }
-    if (narrowOutline.matches) { syncChecks(); return jumpToHeading(); }
-    sidebarOpen = true;
-    els.app.dataset.outline = "true";
-    $("outline-title").textContent = "Outline";
-    headingFilter.value = "";
+  async function showSidebar(page) {
+    if (initializing) return;
+    const docked = !narrowOutline.matches;
+    // A compact dialog stays modal after the window grows. Reopen it as the
+    // sidebar (or the reverse) instead of styling a modal as the sidebar.
+    if (outline.open && outlineModal === docked) outline.close();
+    if (outline.open && page === sidebarPage) {
+      if (page === "files") files.focus();
+      else headingFilter.focus();
+      return;
+    }
+    const wasOpen = outline.open;
+    sidebarOpen = docked;
+    els.app.dataset.outline = String(sidebarOpen);
+    setSidebarPage(page);
+    if (!wasOpen) {
+      headingFilter.value = "";
+      outlineModal = !sidebarOpen;
+      if (sidebarOpen) outline.show();
+      else outline.showModal();
+      if (sidebarOpen) remeasureAfterOutlineChange();
+    }
+    if (page === "files") return files.show();
     headingRows = [];
     outlineSnapshot = null;
+    headingPage = 0;
     filterHeadings();
-    outline.show();
     headingFilter.focus();
-    syncChecks();
-    remeasureAfterOutlineChange();
-    await refreshSidebar();
+    if (sidebarOpen) return refreshSidebar();
+    // Keep the compact picker usable when switching tabs in small windows.
+    const request = headingRequest, snapshot = session.snapshot();
+    const rows = await invoke("document_headings", {markdown:snapshot.content});
+    if (request !== headingRequest || !outline.open || !session.isCurrent(snapshot)) return;
+    headingRows = rows;
+    outlineSnapshot = snapshot;
+    filterHeadings();
   }
-  $("outline-toggle").addEventListener("click", () => runAction("document_outline"));
+  function toggleSidebar(page) {
+    if (sidebarOpen && page === sidebarPage) { hideOutline(); focusDocument(); return; }
+    return showSidebar(page);
+  }
+  $("sidebar-files").addEventListener("click", () => showSidebar("files").catch(showError));
+  $("sidebar-outline").addEventListener("click", () => showSidebar("outline").catch(showError));
+  $("outline-toggle").addEventListener("click", () => runAction(sidebarPage === "files" ? "files" : "document_outline"));
   narrowOutline.addEventListener("change", () => { if (narrowOutline.matches && sidebarOpen) hideOutline(); });
   async function chooseHeading() {
     const line = headingShown[headingActive]?.line;
     if (!line || !outlineSnapshot) return;
     const snapshot = outlineSnapshot;
-    if (!sidebarOpen) outline.close();
+    if (!sidebarOpen) hideOutline();
     if (!session.isCurrent(snapshot)) return;
     if (viewMode === "preview" && await renderNow() && session.isCurrent(snapshot)) {
       const heading = els.preview.querySelector(`:is(h1,h2,h3,h4,h5,h6)[data-sourcepos^="${line}:"]`);
@@ -1733,7 +1802,10 @@
       }
     }
     if (!session.isCurrent(snapshot)) return;
-    if (viewMode === "preview") setView("editor");
+    jumpToSource(line);
+  }
+  function jumpToSource(line) {
+    if (viewMode === "preview") setView("editor", false);
     activePane = "editor";
     editor.goToLine(line);
     editor.focus();
@@ -1797,6 +1869,7 @@
   });
   $("outline-close").addEventListener("click", () => { hideOutline(); focusDocument(); });
   outline.addEventListener("close", () => {
+    if (!outline.open && sidebarPage) setSidebarPage(null);
     if (!outline.open) { headingRows = []; headingShown = []; headingActive = headingCurrent = -1; outlineSnapshot = null; headingList.replaceChildren(); }
   });
 
@@ -1825,7 +1898,7 @@
       return notify("Unsupported document link", 8000);
     }
     const path = resolvePath(dirname(doc.path), relative);
-    return runFileAction(() => openWindow({kind:"open", path, fragment})).catch(showError);
+    return runFileAction(() => openWindow({kind:"open", path, destination:fragment ? {fragment} : null})).catch(showError);
   });
 
   // Double-click in the preview jumps to that place in the source.
@@ -1960,7 +2033,7 @@
     doc.ignoredVersion = null;
     editor.setText(content.replace(/\r\n?/g, "\n"));
     session.reset(editor.getText(), dirty, revision);
-    if (sidebarOpen) { headingRows = []; outlineSnapshot = null; filterHeadings(); refreshSidebar(); }
+    if (outlineVisible()) { headingRows = []; outlineSnapshot = null; filterHeadings(); refreshSidebar(); }
     els.preview.replaceChildren();
     shown = null;
     refreshWanted = false;
@@ -1973,8 +2046,14 @@
 
     if (dirty && !recovered) saveRecovery();
     refreshChrome();
-    renderNow();
-    if (viewMode !== "preview") editor.focus();
+    // A blank window, template or import must have a writing surface even
+    // when the user reads other documents in Preview Only.
+    if (!path && viewMode === "preview" && (!name || dirty)) {
+      setView(window.matchMedia("(max-width: 640px)").matches ? "editor" : "split", false);
+    } else {
+      renderNow();
+      if (viewMode !== "preview") editor.focus();
+    }
   }
 
   async function openPath(path, { silent = false } = {}) {
@@ -3168,7 +3247,17 @@
       if (!session.isCurrent(snapshot)) return notify("The document changed. Run Check Document again.");
       await T.dialog.message(message, {title:"Check Document"});
     }),
-    document_outline: toggleSidebar,
+    document_outline: () => toggleSidebar("outline"),
+    files: () => toggleSidebar("files"),
+    open_folder: () => runFileAction(async () => {
+      if (await files.pick()) {
+        if (sidebarPage === "files") return files.show();
+        await showSidebar("files");
+      }
+    }),
+    find_folder: () => showSidebar("files"),
+    goto_line: () => editor.promptLine(),
+    select_next: () => editor.selectNext(),
     focus_mode: () => setFocusMode(!writing.focusParagraph),
     settings: () => openSettings(),
     check_updates: () => {
@@ -3320,7 +3409,7 @@
 
   const EDITING = new Set([
     "undo", "redo", "bold", "italic", "strike", "code", "link", "h1", "h2", "h3", "h4", "h5", "h6", "h0",
-    "find_selection", "fold", "copy_formatted", "bullet", "numbered", "task", "quote", "codeblock", "table", "mermaid", "table_grid", "rule",
+    "goto_line", "select_next", "find_selection", "fold", "copy_formatted", "bullet", "numbered", "task", "quote", "codeblock", "table", "mermaid", "table_grid", "rule",
     "highlight", "math", "math_block", "footnote", "toc", "date_iso", "date_long", "fold_all", "unfold_all",
     ...Object.keys(TABLE_EDITS), ...IMAGE_SIZES, ...["note", "tip", "important", "warning", "caution"].map(kind => "callout_" + kind),
   ]);
@@ -3391,7 +3480,7 @@
   async function start() {
     els.editorPane.inert = true;
     if (preferences.warning) notify(preferences.warning, 15000);
-    setView(viewMode);
+    setView(viewMode, false);
     applyEditorLayout();
     editor.setPairing(writing.pairing);
     applyWritingModes();
@@ -3418,17 +3507,18 @@
       catch (error) { store.remove("bounds"); report(error); }
     }
     const target = {target:appWindow.label};
-    const fragment = async () => {
-      const anchor = await invoke("take_fragment");
-      if (anchor && await renderNow()) jumpFragment(anchor);
+    const navigate = async () => {
+      const target = await invoke("take_destination");
+      if (target?.line) jumpToSource(target.line);
+      else if (target?.fragment && await renderNow()) jumpFragment(target.fragment);
     };
     await T.event.listen("prepare-quit", event => prepareQuit(event.payload), target);
     await T.event.listen("cancel-quit", ({payload}) => {
       cancelledThrough = Math.max(cancelledThrough, payload);
       if (quitEpoch === payload) cancelQuit();
     });
-    await T.event.listen("document-fragment", () => {
-      if (!initializing) runFileAction(fragment).catch(showError);
+    await T.event.listen("document-destination", () => {
+      if (!initializing) runFileAction(navigate).catch(showError);
     }, target);
     await T.event.listen("document-disk-event", () => {
       if (!document.hidden && document.hasFocus?.() !== false) schedule("disk-event", () => requestDiskCheck(true), 120);
@@ -3476,7 +3566,7 @@
     initializing = false;
     els.editorPane.inert = closing;
     if (viewMode !== "preview") editor.focus();
-    await fragment();
+    await navigate();
     setTimeout(pollDisk, DISK_INTERVAL);
     await invoke("document_ready");
     invoke("log_message", { message: "ready" }).catch(() => {});

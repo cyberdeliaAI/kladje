@@ -69,6 +69,9 @@ fs.writeFileSync(
     external,
 );
 fs.writeFileSync(path.join(tmp, "sibling note.md"), "# Café\n\n# Café\n");
+fs.mkdirSync(path.join(tmp, "Notes"));
+fs.writeFileSync(path.join(tmp, "Notes", "Plan.md"), "# Plan\n\nFolder navigation fixture\n");
+fs.writeFileSync(path.join(tmp, "Harbour journal.md"), "# Harbour");
 const config = JSON.parse(fs.readFileSync(path.join(root, "src-tauri/tauri.conf.json"), "utf8"));
 config.identifier = id;
 config.productName = "Kladje P1 QA";

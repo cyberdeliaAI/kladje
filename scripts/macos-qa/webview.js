@@ -30,8 +30,17 @@ window.addEventListener("load", async () => {
   const checkpoint = (message) => write(window.qaResultPath + "." + ++step + ".txt", message);
   try {
     if (label !== "main") {
-      await wait(() => document.activeElement.id === "uc-café-1", "sibling fragment in its own window");
-      await write(window.qaResultPath + ".sibling.txt", text());
+      await wait(() => qaEditor && !document.getElementById("editor-pane").inert, "child editor");
+      if (text().startsWith("# Plan")) {
+        await wait(() => qaEditor.cursor().line === 3, "search result in its own window");
+        await write(window.qaResultPath + ".match.txt", text());
+      } else if (text() === "") {
+        await wait(() => document.activeElement.matches(".cm-content"), "new window focuses source");
+        await write(window.qaResultPath + ".new.txt", document.getElementById("app").dataset.view);
+      } else {
+        await wait(() => document.activeElement.id === "uc-café-1", "sibling fragment in its own window");
+        await write(window.qaResultPath + ".sibling.txt", text());
+      }
       await window.__TAURI__.window.getCurrentWindow().destroy();
       return;
     }
@@ -287,6 +296,55 @@ window.addEventListener("load", async () => {
     await wait(() => rows().length === 1 && rows()[0].textContent.includes("One"), "refresh open outline after editing");
     await menu("document_outline");
     await wait(() => !outline.open, "hide outline");
+    const childReport = async suffix => {
+      for (let i = 0; i < 150; i++) {
+        try { return (await core.invoke("read_file", {path:window.qaResultPath + suffix})).content; } catch {}
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      throw Error("No child report for " + suffix);
+    };
+    const typeFilter = (id, value) => {
+      const field = document.getElementById(id);
+      field.value = value;
+      field.dispatchEvent(new Event("input"));
+    };
+    await menu("view_preview");
+    await wait(() => document.getElementById("app").dataset.view === "preview", "read-only layout");
+    await menu("new");
+    check(await childReport(".new.txt") === "split" && document.getElementById("app").dataset.view === "preview",
+      "a new document is editable without changing the reading window");
+    await menu("view_split");
+    await menu("quick_open");
+    await wait(() => document.getElementById("quick-open").open, "Quick Open");
+    typeFilter("quick-open-filter", "hbrjrn");
+    await wait(() => document.querySelector(".quick-open-result-name")?.textContent === "Harbour journal.md", "fuzzy sibling");
+    check(true, "Quick Open finds an unopened file by partial letters");
+    document.getElementById("quick-open-cancel").click();
+    await menu("find_folder");
+    await wait(() => document.activeElement.id === "folder-query" && document.querySelector(".folder-entry"), "Files pane");
+    typeFilter("folder-query", "folder navigation fixture");
+    await wait(() => document.querySelector(".folder-line")?.textContent === "L3", "nested search");
+    document.querySelector(".folder-entry").click();
+    check((await childReport(".match.txt")).includes("# Plan") && text() === "# One", "folder search opens the matching line and keeps unsaved edits");
+    document.getElementById("sidebar-outline").click();
+    await wait(() => rows().length === 1 && document.activeElement === filter, "switch back to outline");
+    await menu("document_outline");
+    await wait(() => !outline.open, "close shared sidebar");
+    edit("first\nexample\nexample");
+    await menu("command_palette");
+    await wait(() => document.getElementById("command-palette").open, "Command Palette");
+    typeFilter("command-palette-filter", "gtln");
+    check(document.querySelector(".command-palette-result")?.dataset.command === "goto_line", "Go to Line is searchable by initials");
+    document.getElementById("command-palette-go").click();
+    await wait(() => document.activeElement.matches(".cm-goto-line input"), "Go to Line field");
+    document.activeElement.value = "2";
+    document.querySelector(".cm-goto-line button[type=submit]").click();
+    await wait(() => qaEditor.cursor().line === 2, "go to second line");
+    await menu("select_next");
+    await wait(() => qaEditor.selectedText() === "example", "word under cursor");
+    await menu("select_next");
+    await wait(() => qaEditor.selection().ranges.length === 2, "select next occurrence");
+    check(qaEditor.selectedText() === "example\nexample", "CodeMirror receives native navigation and multi-selection commands");
     await checkpoint("native workflow passed");
     const sample =
       "# Section\n\nA sentence with **bold**, *emphasis*, a [link](#section) and `code`.\n\n- First\n- Second\n\n";

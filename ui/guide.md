@@ -121,7 +121,7 @@ Hidden until opened.
 
 ## Returning to your writing
 
-**File → New** and **File → Open** each open a separate document window, placed a little below and to the right of the others. Opening a file that is already open brings its window forward. On macOS, **File → New Tab** (⌘T) opens a document in the current native tab group. **Window → Move Tab to New Window** detaches it.
+**File → New** (⌘N on macOS, Ctrl+N elsewhere) opens an editable draft, even if you were reading in Preview Only. Start typing, then press ⌘S or Ctrl+S to choose a name and a folder. **File → Open** opens a file in its own window. Opening a file that is already open brings its window forward. On macOS, **File → New Tab** (⌘T) opens a document in the current native tab group. **Window → Move Tab to New Window** detaches it.
 
 **Close Window** (⌘W on macOS) asks about changes in that window. **Quit** asks about each unsaved document. Cancel keeps all windows and their edits available. A Save you already approved stays on disk. After an unexpected exit, choose **Restore** for each draft you want to reopen.
 
@@ -129,9 +129,23 @@ Hidden until opened.
 
 On macOS 13 or later, select a Markdown file in Finder and press Space to see it as Kladje renders it, in light or dark. Diagrams show their source there, and pictures appear when Quick Look lets the preview read them.
 
-Choose **File → Quick Open** (⌘⇧O on macOS, Ctrl+Shift+O elsewhere) to find open and recent documents by name or folder path. Select a result with the arrow keys or a click to see a formatted preview of the start of the saved document. Press Enter or double-click to open it. An open document is brought forward with its edits.
+Choose **File → Quick Open** (⌘⇧O on macOS, Ctrl+Shift+O elsewhere) to find open documents, recent documents and files beside the current document. Type part of a name or folder path. You can skip letters, so `tdjrn` finds *Tide journal.md*. Select a result with the arrow keys or a click to see a formatted preview of the start of the saved document. Press Enter or double-click to open it. An open document is brought forward with its edits.
+
+On macOS and Windows, Quick Open keeps files marked as online only in the results. Open one to download it. If a local document includes an online-only image, the preview skips that image.
 
 Choose **View → Command Palette** (⇧⌘P on macOS, Ctrl+Shift+P elsewhere) to run any menu command by typing part of its name or menu, such as `table row` or `focus`. Each command shows its shortcut, and switches such as Focus Mode show when they are on.
+
+**Edit → Go to Line** (⌥⌘G or Ctrl+G) takes you to a line in the source. **Edit → Select Next Occurrence** (⌘D or Ctrl+D) selects the word under the cursor. Press it again to add the next match to the selection, then type to edit all selected matches together.
+
+### Files and folder search
+
+Choose **View → Files** to browse the current document’s folder. **File → Open Folder** lets you choose another folder, even in a new draft. Switch between **Files** and **Outline** at the top of the sidebar. Click a folder to look inside, use the back arrow to go up, or click a file to open it. The refresh button picks up changes made elsewhere.
+
+**Edit → Find in Folder** (⇧⌘F or Ctrl+Shift+F) searches the saved text of Markdown and plain text files in the displayed folder and its subfolders. Click a matching line to jump to it, or use the arrow keys and Enter. Clear the search to browse again. If a file has unsaved edits, the line may have moved. Use **Find and Replace** to search the current edits.
+
+Search runs locally without an index. It skips hidden files, links, common build and dependency folders, and files over 4 MiB. On macOS and Windows it also skips files and subfolders marked as online only. It shows up to 500 matching lines. If you see **Limit reached**, open a smaller folder or narrow the search.
+
+### Navigating the document
 
 Press **⌘⇧J** on macOS (Ctrl+Shift+J elsewhere) to search headings. Type part of a heading, press the down arrow to select a match, and press Enter to jump. Escape returns to the document.
 
@@ -174,7 +188,7 @@ Use Tab and Shift-Tab to select adjacent GFM table cells. **Format → Table** a
 
 Click a standard list checkbox in the preview or focus it and press Space to change its Markdown marker. Undo restores it. Checkboxes stay read-only in exports, tables and documents containing raw HTML. The status bar shows the encoding and line endings of the current document. Optional reading time uses 200 words per minute.
 
-Choose **View → Document Outline**, or the outline button at the bottom right, to keep headings beside your document. They are indented by level, and the section that holds the cursor is marked. Click a heading to go there, or filter and press Enter. The arrow next to a heading folds its subheadings away; with the keyboard, Left and Right do the same. The close button or Escape returns the space to the document. Windows 800 pixels wide or smaller use the compact heading picker. Tab in the final table cell adds a blank row.
+Choose **View → Document Outline**, or the outline button at the bottom right, to keep headings beside your document. They are indented by level, and the section that holds the cursor is marked. Click a heading to go there, or filter and press Enter. The arrow next to a heading folds its subheadings away; with the keyboard, Left and Right do the same. The close button or Escape returns the space to the document. Windows 800 pixels wide or smaller show Files and Outline in a compact dialog. Tab in the final table cell adds a blank row.
 
 Choose **View → Focus Mode** (⌥⌘P on macOS, Ctrl+Alt+P elsewhere) to emphasize the current paragraph. **Settings → Editor** also lets you keep the caret centered while you type. Both options start off. You can still scroll through the document and use Find.
 

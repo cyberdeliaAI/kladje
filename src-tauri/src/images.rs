@@ -67,10 +67,29 @@ pub(crate) fn relative(src: &str) -> Option<PathBuf> {
     Some(p.to_path_buf())
 }
 
+// A local note may embed a cloud-only image. Check each component before
+// Quick Open tries to open it. The actual read still goes through open_relative.
+pub(crate) fn available_for_preview(src: &str, document: &Path) -> bool {
+    let (Some(mut path), Some(relative)) = (document.parent().map(Path::to_owned), relative(src))
+    else {
+        return false;
+    };
+    for part in relative.components() {
+        path.push(part);
+        if !path
+            .symlink_metadata()
+            .is_ok_and(|meta| !meta.is_symlink() && !crate::fileio::online_only(&meta))
+        {
+            return false;
+        }
+    }
+    true
+}
+
 // Pin each directory while opening the next component. A symlink in a supplied
 // image path cannot redirect a read outside the document folder.
 #[cfg(unix)]
-fn open_relative(root: &Path, relative: &Path) -> io::Result<File> {
+pub(crate) fn open_relative(root: &Path, relative: &Path) -> io::Result<File> {
     use std::ffi::CString;
     use std::os::fd::{AsRawFd, FromRawFd};
     use std::os::unix::ffi::OsStrExt;
@@ -96,28 +115,41 @@ fn open_relative(root: &Path, relative: &Path) -> io::Result<File> {
 }
 
 #[cfg(windows)]
-fn open_relative(root: &Path, relative: &Path) -> io::Result<File> {
+pub(crate) fn open_relative(root: &Path, relative: &Path) -> io::Result<File> {
     use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
     let root = root.canonicalize()?;
-    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::{
-        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE,
         FILE_SHARE_READ, FILE_SHARE_WRITE,
     };
     let mut path = root.clone();
     let mut held = Vec::new();
-    for part in relative.components() {
-        let Component::Normal(name) = part else {
-            continue;
-        };
+    let parts: Vec<_> = relative
+        .components()
+        .filter_map(|part| match part {
+            Component::Normal(name) => Some(name),
+            _ => None,
+        })
+        .collect();
+    for (index, name) in parts.iter().enumerate() {
         path.push(name);
+        // Folders stay pinned while the walk checks them. The file itself may
+        // be replaced while it is read, as an atomic save does.
+        let share = if index + 1 == parts.len() {
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+        } else {
+            FILE_SHARE_READ | FILE_SHARE_WRITE
+        };
         let handle = File::options()
             .read(true)
-            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .share_mode(share)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
             .open(&path)?;
-        if handle.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        // Refuse symlinks and junctions. Other reparse points, such as
+        // OneDrive's cloud files and folders, hold the data themselves.
+        if handle.metadata()?.is_symlink() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         held.push(handle);
@@ -628,6 +660,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let doc = temp.path().join("note.md");
         fs::write(temp.path().join("a b.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        assert!(available_for_preview("a%20b.png", &doc));
+        assert!(!available_for_preview("../a.png", &doc));
         let mut budget = 8;
         assert!(source_url("a%20b.png", Some(&doc), false, &mut budget)
             .unwrap()
@@ -654,6 +688,7 @@ mod tests {
         fs::write(&img, b"\x89PNG\r\n\x1a\n").unwrap();
         let doc = root.path().join("note.md");
         let mut budget = 1024;
+        assert!(!available_for_preview("alias/file.png", &doc));
         assert!(source_url("alias/file.png", Some(&doc), false, &mut budget).is_none());
         assert_eq!(insert_path(&doc, &img, false).unwrap(), None);
         fs::write(root.path().join("image-1.png"), b"original").unwrap();

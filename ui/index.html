@@ -42,7 +42,7 @@
       <div id="doc-name" role="status" aria-atomic="true"><span></span><span class="sr-only" id="doc-state"></span></div>
       <div id="notice" role="status" aria-live="polite"></div>
       <div id="stats"></div>
-      <button type="button" id="outline-toggle" class="chrome-button" title="Document outline" aria-label="Document outline" aria-pressed="false">
+      <button type="button" id="outline-toggle" class="chrome-button" title="Files and outline" aria-label="Files and outline" aria-pressed="false">
         <svg viewBox="0 0 14 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M1.5 2.5h7M4 6h7.5M4 9.5h5.5"/></svg>
       </button>
       <div id="view-switch" role="group" aria-label="Layout">
@@ -58,13 +58,39 @@
       </div>
     </footer>
   <dialog id="outline" aria-labelledby="outline-title">
-    <form id="heading-form">
-      <div class="outline-head">
+    <div class="outline-head">
         <h2 id="outline-title">Jump to Heading</h2>
-        <button type="button" id="outline-close" class="chrome-button" title="Hide outline" aria-label="Hide outline">
+        <div id="sidebar-switch" role="group" aria-label="Sidebar" hidden>
+          <button type="button" id="sidebar-files" aria-pressed="false" aria-controls="files-panel">Files</button>
+          <button type="button" id="sidebar-outline" aria-pressed="false" aria-controls="heading-form">Outline</button>
+        </div>
+        <button type="button" id="outline-close" hidden class="chrome-button" title="Close sidebar" aria-label="Close sidebar">
           <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
         </button>
       </div>
+    <section id="files-panel" aria-label="Files" hidden>
+      <div class="folder-tools">
+        <button type="button" class="chrome-button" id="folder-up" title="Up one folder" aria-label="Up one folder" hidden>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>
+        </button>
+        <strong id="folder-title">Files</strong>
+        <button type="button" class="chrome-button" id="folder-refresh" title="Refresh" aria-label="Refresh">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 6A5.6 5.6 0 1 0 13 11M13.5 2v4h-4"/></svg>
+        </button>
+        <button type="button" class="chrome-button" id="folder-choose" title="Open folder…" aria-label="Open folder">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4a1 1 0 0 1 1-1H6l1.5 2h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1zM2 7h12"/></svg>
+        </button>
+      </div>
+      <input type="search" id="folder-query" placeholder="Find text in folder" aria-label="Find text in saved files and subfolders" autocomplete="off" spellcheck="false" maxlength="256">
+      <div id="folder-empty" hidden>
+        <p>Browse Markdown and text files or search their contents.</p>
+        <button type="button" id="folder-start">Open Folder…</button>
+      </div>
+      <div id="folder-entries" role="group" aria-label="Folder contents"></div>
+      <p id="folder-status" role="status"></p>
+      <button type="button" id="folder-reset" hidden>Use Document Folder</button>
+    </section>
+    <form id="heading-form">
       <input id="heading-filter" type="search" aria-label="Filter headings" placeholder="Filter headings" autofocus>
       <div id="heading-list" role="tree" tabindex="0" aria-label="Document headings"></div>
       <p id="heading-count" role="status"></p>
@@ -76,9 +102,9 @@
   <dialog id="quick-open" aria-labelledby="quick-open-title">
     <form id="quick-open-form">
       <h2 id="quick-open-title">Quick Open</h2>
-      <input id="quick-open-filter" type="search" role="combobox" aria-label="Search open and recent documents"
+      <input id="quick-open-filter" type="search" role="combobox" aria-label="Search open, recent and nearby files"
         aria-autocomplete="list" aria-controls="quick-open-results" aria-expanded="false"
-        placeholder="Search open and recent documents" autocomplete="off" spellcheck="false" autofocus>
+        placeholder="Search open, recent and nearby files" autocomplete="off" spellcheck="false" autofocus>
       <div class="quick-open-body">
         <div id="quick-open-results" role="listbox" aria-label="Documents" hidden></div>
         <section id="quick-open-preview" aria-labelledby="quick-open-preview-title" hidden>
@@ -338,6 +364,7 @@
   <script src="document-session.js"></script>
   <script src="diagrams.js"></script>
   <script src="preferences.js"></script>
+  <script src="navigation.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -4,6 +4,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+#[serde(untagged)]
+pub enum Destination {
+    Heading { fragment: String },
+    Source { line: usize },
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Request {
@@ -14,7 +21,7 @@ pub enum Request {
     },
     Open {
         path: PathBuf,
-        fragment: Option<String>,
+        destination: Option<Destination>,
     },
     Import {
         path: PathBuf,
@@ -43,7 +50,8 @@ pub struct Document {
     path: Option<PathBuf>,
     source: Option<PathBuf>,
     pub closing: bool,
-    pub fragment: Option<String>,
+    pub destination: Option<Destination>,
+    pub folders: crate::folder_commands::Folders,
     pub ready: bool,
     pub recovery: Recovery,
 }
@@ -101,7 +109,7 @@ impl Documents {
         label: String,
         launch: Option<Launch>,
         path: Option<PathBuf>,
-        fragment: Option<String>,
+        destination: Option<Destination>,
     ) {
         self.windows.insert(
             label,
@@ -110,7 +118,8 @@ impl Documents {
                 source: path.clone(),
                 path,
                 closing: false,
-                fragment,
+                destination,
+                folders: Default::default(),
                 ready: false,
                 recovery: Recovery::new(self.root.clone()),
             },
@@ -224,25 +233,25 @@ impl Documents {
                 }
                 return Ok(Route::Focus(label));
             }
-            Request::Open { path, fragment } => {
+            Request::Open { path, destination } => {
                 fileio::markdown_path(&path)?;
                 if let Some(owner) = self.owner(&path, None)? {
-                    if fragment.is_some() {
-                        self.get(&owner)?.fragment = fragment;
+                    if destination.is_some() {
+                        self.get(&owner)?.destination = destination;
                     }
                     return Ok(Route::Focus(owner));
                 }
                 let file = fileio::open_document(&path)?;
                 // A symlink may have changed between lookup and reading.
                 if let Some(owner) = self.owner(file.version.target(), None)? {
-                    if fragment.is_some() {
-                        self.get(&owner)?.fragment = fragment;
+                    if destination.is_some() {
+                        self.get(&owner)?.destination = destination;
                     }
                     return Ok(Route::Focus(owner));
                 }
                 binding = Some(file.version.target().to_owned());
                 source = Some(path);
-                anchor = fragment;
+                anchor = destination;
                 Launch::Open { file }
             }
             Request::Template { path } => Launch::Template {
@@ -327,7 +336,7 @@ mod tests {
     fn opened(path: &Path) -> Request {
         Request::Open {
             path: path.to_owned(),
-            fragment: None,
+            destination: None,
         }
     }
     fn new_doc(d: &mut Documents) -> String {
@@ -350,7 +359,9 @@ mod tests {
         let Route::Focus(focused) = docs
             .reserve(Request::Open {
                 path: link,
-                fragment: Some("section".into()),
+                destination: Some(Destination::Heading {
+                    fragment: "section".into(),
+                }),
             })
             .unwrap()
         else {
@@ -358,10 +369,38 @@ mod tests {
         };
         assert_eq!(owner, focused);
         assert_eq!(
-            docs.get(&owner).unwrap().fragment.as_deref(),
-            Some("section")
+            docs.get(&owner).unwrap().destination,
+            Some(Destination::Heading {
+                fragment: "section".into()
+            })
         );
         assert_eq!(docs.windows.len(), 2);
+    }
+    #[test]
+    fn search_results_route_to_the_owner_without_reopening_the_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("note.md");
+        fs::write(&path, "first\nsecond").unwrap();
+        let mut docs = Documents::new(tmp.path().join("recovery"));
+        let open = |line| Request::Open {
+            path: path.clone(),
+            destination: Some(Destination::Source { line }),
+        };
+        let Route::Create(owner) = docs.reserve(open(2)).unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            docs.get(&owner).unwrap().destination.take(),
+            Some(Destination::Source { line: 2 })
+        );
+        let Route::Focus(focused) = docs.reserve(open(1)).unwrap() else {
+            panic!()
+        };
+        assert_eq!(owner, focused);
+        assert_eq!(
+            docs.get(&owner).unwrap().destination.take(),
+            Some(Destination::Source { line: 1 })
+        );
     }
     #[test]
     fn failed_save_as_keeps_original_claim_and_success_releases_it() {
@@ -520,7 +559,7 @@ mod races {
         let Route::Create(owner) = docs
             .reserve(Request::Open {
                 path: second.clone(),
-                fragment: None,
+                destination: None,
             })
             .unwrap()
         else {
