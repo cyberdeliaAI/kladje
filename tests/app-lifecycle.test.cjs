@@ -25,14 +25,14 @@ async function app(initial = {}, configure = () => {}, drawImage, platform = "")
     classList: (() => { const set = new Set(); return { add: (...c) => c.forEach(x => set.add(x)), remove: (...c) => c.forEach(x => set.delete(x)),
       toggle(c, on = !set.has(c)) { if (on) set.add(c); else set.delete(c); return on; }, contains: c => set.has(c) }; })(),
     removeAttribute(k) { delete this.attrs[k]; },
-    firstElementChild: {}, content: { childNodes: [], querySelectorAll: () => [] }, append() {}, replaceChildren(...nodes) { this.children = nodes; }, show() { this.open = true; }, showModal() { this.open = true; }, close() { this.open = false; },
+    firstElementChild: {}, content: { childNodes: [], querySelectorAll: () => [] }, append() {}, replaceChildren(...nodes) { this.children = nodes; }, show() { this.open = true; this.modal = false; }, showModal() { this.open = true; this.modal = true; }, close() { this.open = false; },
     value: "", select() {}, attrs: {}, handlers: {}, setSelectionRange(from, to) { this.selection = [from, to]; }, setAttribute(k,v) { this.attrs[k]=v; }, getAttribute(k) { return this.attrs[k]; }, focus() {}, scrollIntoView() {},
     addEventListener(k,f) { this.handlers[k]=f; }, querySelector: () => null, querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0 }),
   });
   const rendered = [], comparisons = [];
   // A test can make a preview update cost main-thread time and supply the parsed blocks.
   const clock = { skew: 0 }, hooks = { patchMs: () => 0, parse: () => [] };
-  const elements = new Map();
+  const elements = new Map(), media = {};
   const get = id => { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); };
   const view = {
     setFrozen() {}, selection: () => EditorSelection.single(0), textLength: () => text.length, location: () => ({offset:0,top:1}), restored:[], restoreLocation(p) {this.restored.push(p.offset);}, setPairing() {}, setWritingModes() {}, pasteUrl() { return false; }, configureLayout() {}, statistics: () => ({words: 1, characters: text.length}),
@@ -107,7 +107,7 @@ async function app(initial = {}, configure = () => {}, drawImage, platform = "")
         comparisons.push(shown);
         return shown;
       } },
-    addEventListener: (name, cb) => { events[name] = cb; }, matchMedia: () => ({ addEventListener() {} }),
+    addEventListener: (name, cb) => { events[name] = cb; }, matchMedia: query => media[query] ??= { matches: false, handlers: {}, addEventListener(name, cb) { this.handlers[name] = cb; } },
     __TAURI__: { core: { invoke: async (name, args = {}) => { calls.push([name, args]); return api[name](args); } },
       dialog, window: { getCurrentWindow: () => nativeWindow }, event: { listen: (name, cb) => { events[name] = cb; } },
       webview: { getCurrentWebview: () => ({onDragDropEvent: cb => { events.drop = cb; }}) } },
@@ -148,7 +148,7 @@ async function app(initial = {}, configure = () => {}, drawImage, platform = "")
     return entry[1].fn();
   }
   const pending = delay => [...pendingTimers.values()].some(timer => timer.fn.name !== "pollDisk" && timer.delay === delay);
-  return { settings: () => nativeSettings, comparisons, children, history:()=>history, disk, api, calls, dialog, events, get, values, fire, pending, hooks, clock, rendered, view, editorApi: win.KladjeEditor, format: (...active) => formatChanged(new Set(active)), editorMenu: win.kladjeEditorMenu, pollDisk: () => fire(null,"pollDisk"), menu: id => events.menu({payload: id}), edit: v => view.replaceText(v), text: view.getText };
+  return { settings: () => nativeSettings, media, comparisons, children, history:()=>history, disk, api, calls, dialog, events, get, values, fire, pending, hooks, clock, rendered, view, editorApi: win.KladjeEditor, format: (...active) => formatChanged(new Set(active)), editorMenu: win.kladjeEditorMenu, pollDisk: () => fire(null,"pollDisk"), menu: id => events.menu({payload: id}), edit: v => view.replaceText(v), text: view.getText };
 }
 
 test("View and Settings share the preview buttons preference across windows and restarts", async () => {
@@ -2719,6 +2719,44 @@ test("Quick Open includes nearby notes once and opens a fuzzy match outside rece
   assert.equal(a.history().paths[0], request.path);
 });
 
+test("a late nearby listing keeps the highlighted Quick Open entry", async () => {
+  const a = await app({"kladje.recent": '["/notes/Project plan.md"]'}), late = gate();
+  a.api.open_documents = () => [];
+  a.api.folder_contents = () => late.promise;
+  a.api.open_document_window = () => {};
+  await a.menu("quick_open");
+  const filter = a.get("quick-open-filter");
+  filter.value = "plan";
+  filter.handlers.input();
+  late.resolve({entries:[{name:"Plan.md",path:"/notes/Plan.md"}]});
+  await new Promise(setImmediate);
+  assert.equal(a.get("quick-open-results").children.length, 2);
+  await a.get("quick-open-form").handlers.submit({preventDefault() {}});
+  const request = a.calls.findLast(([name]) => name === "open_document_window")[1].request;
+  assert.equal(request.path, "/notes/Project plan.md");
+});
+
+test("a compact Files dialog reopens as the sidebar after the window grows", async () => {
+  const a = await app();
+  a.api.document_headings = () => [{text:"Notes",level:1,line:1}];
+  a.api.folder_contents = () => ({folder:"/notes",entries:[]});
+  const narrow = a.media["(max-width: 800px)"];
+  narrow.matches = true;
+  await a.menu("files");
+  const outline = a.get("outline");
+  assert.equal(outline.modal, true);
+  assert.equal(a.get("app").dataset.outline, "false");
+  narrow.matches = false;
+  narrow.handlers.change();
+  await a.get("sidebar-outline").handlers.click();
+  assert.equal(outline.open, true);
+  assert.equal(outline.modal, false);
+  assert.equal(a.get("app").dataset.outline, "true");
+  narrow.matches = true;
+  narrow.handlers.change();
+  assert.equal(outline.open, false);
+});
+
 test("a late folder listing cannot leak into a later Quick Open", async () => {
   const a = await app(), old = gate();
   a.api.open_documents = () => [];
@@ -2749,6 +2787,18 @@ test("command ranking prefers contiguous titles, supports initials and routes bo
     if (id !== "focus") await a.get("command-palette-form").handlers.submit({preventDefault() {}});
   }
   assert.deepEqual(called, ["line","next"]);
+});
+
+test("folder paths and menus match whole parts of words, never scattered letters", () => {
+  const context = vm.createContext({});
+  vm.runInContext(source("navigation.js") + "\nthis.navigation = KladjeNavigation;", context);
+  const folder = "/Users/someone/Documents/Writing/Projects/Kestrel/";
+  const notes = ["Plan.md", "Harbour notes.md", "Budget.md", "Recipes.md"].map(name => ({name, path: folder + name}));
+  const names = query => Array.from(context.navigation.rank(notes, query, note => note.name, note => note.path), note => note.name);
+  assert.deepEqual(names("note"), ["Harbour notes.md"]);
+  assert.deepEqual(names("rest"), []);
+  assert.deepEqual(names("hrbr"), ["Harbour notes.md"]);
+  assert.equal(names("kestrel").length, 4);
 });
 
 test("Files and Outline share one panel and switching cancels a stale recursive search", async () => {

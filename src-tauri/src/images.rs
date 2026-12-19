@@ -100,24 +100,37 @@ pub(crate) fn open_relative(root: &Path, relative: &Path) -> io::Result<File> {
     use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
     let root = root.canonicalize()?;
-    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::{
-        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE,
         FILE_SHARE_READ, FILE_SHARE_WRITE,
     };
     let mut path = root.clone();
     let mut held = Vec::new();
-    for part in relative.components() {
-        let Component::Normal(name) = part else {
-            continue;
-        };
+    let parts: Vec<_> = relative
+        .components()
+        .filter_map(|part| match part {
+            Component::Normal(name) => Some(name),
+            _ => None,
+        })
+        .collect();
+    for (index, name) in parts.iter().enumerate() {
         path.push(name);
+        // Folders stay pinned while the walk checks them. The file itself may
+        // be replaced while it is read, as an atomic save does.
+        let share = if index + 1 == parts.len() {
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+        } else {
+            FILE_SHARE_READ | FILE_SHARE_WRITE
+        };
         let handle = File::options()
             .read(true)
-            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .share_mode(share)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
             .open(&path)?;
-        if handle.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        // Refuse symlinks and junctions. Other reparse points, such as
+        // OneDrive's cloud files and folders, hold the data themselves.
+        if handle.metadata()?.is_symlink() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         held.push(handle);

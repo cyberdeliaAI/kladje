@@ -114,6 +114,8 @@ function create(parent, options = {}) {
         if (!change) return false;
         view.dispatch(change); return true;
       }})),
+      // Matches the Go to Line menu shortcut. Find Next keeps F3 there.
+      { win: "Ctrl-g", linux: "Ctrl-g", run: gotoLine },
       { key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) },
       { key: "Backspace", run: deleteMarkupBackward },
     ]),

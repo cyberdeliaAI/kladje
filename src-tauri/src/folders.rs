@@ -34,16 +34,41 @@ fn ordinary(meta: &fs::Metadata) -> bool {
     {
         use std::os::windows::fs::MetadataExt;
         use windows_sys::Win32::Storage::FileSystem::{
-            FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SYSTEM,
+            FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM,
         };
-        if meta.file_attributes()
-            & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_SYSTEM)
-            != 0
-        {
+        if meta.file_attributes() & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM) != 0 {
             return false;
         }
     }
+    // Finder hides flagged items such as ~/Library.
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+        if meta.st_flags() & libc::UF_HIDDEN != 0 {
+            return false;
+        }
+    }
+    // On Windows this covers symlinks and junctions. Other reparse points,
+    // such as OneDrive's cloud files and folders, are ordinary entries.
     !meta.is_symlink()
+}
+
+// Reading an online-only OneDrive file would download it, so search skips it.
+fn online_only(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
+        };
+        meta.file_attributes() & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)
+            != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = meta;
+        false
+    }
 }
 
 // The webview may send child names, never an arbitrary root or a parent path.
@@ -64,21 +89,45 @@ fn child(folder: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(next)
 }
 
-fn read_text(root: &Path, relative: &Path, budget: &mut u64) -> Option<String> {
+enum Loaded {
+    Text(String),
+    Skipped,
+    // The file no longer fits the total budget. The search stops there.
+    OverBudget,
+}
+
+fn read_text(root: &Path, relative: &Path, budget: &mut u64) -> Loaded {
     // Use the same component-by-component no-follow open as local images.
-    let file = images::open_relative(root, relative).ok()?;
-    let meta = file.metadata().ok()?;
-    let limit = MAX_BYTES.min(*budget);
-    if !meta.is_file() || meta.len() > limit {
-        return None;
+    let Ok(file) = images::open_relative(root, relative) else {
+        return Loaded::Skipped;
+    };
+    let Ok(meta) = file.metadata() else {
+        return Loaded::Skipped;
+    };
+    if !meta.is_file() || meta.len() > MAX_BYTES {
+        return Loaded::Skipped;
     }
+    if meta.len() > *budget {
+        return Loaded::OverBudget;
+    }
+    let limit = MAX_BYTES.min(*budget);
     let mut bytes = Vec::new();
-    file.take(limit + 1).read_to_end(&mut bytes).ok()?;
+    if file.take(limit + 1).read_to_end(&mut bytes).is_err() {
+        return Loaded::Skipped;
+    }
     *budget = budget.saturating_sub(bytes.len() as u64);
     if bytes.len() as u64 > limit {
-        return None;
+        // The file grew while it was read.
+        return if limit < MAX_BYTES {
+            Loaded::OverBudget
+        } else {
+            Loaded::Skipped
+        };
     }
-    Some(fileio::decode(bytes).ok()?.text)
+    match fileio::decode(bytes) {
+        Ok(decoded) => Loaded::Text(decoded.text),
+        Err(_) => Loaded::Skipped,
+    }
 }
 
 fn excerpt(line: &str, folded: &str, offset: usize) -> String {
@@ -103,6 +152,16 @@ pub fn contents(
     query: &str,
     cancelled: impl Fn() -> bool,
 ) -> Result<Listing, String> {
+    scan(root, children, query, cancelled, TOTAL_BYTES)
+}
+
+fn scan(
+    root: &Path,
+    children: &[String],
+    query: &str,
+    cancelled: impl Fn() -> bool,
+    mut budget: u64,
+) -> Result<Listing, String> {
     if query.len() > 1024 || children.len() > MAX_DEPTH {
         return Err("Choose a shorter search or a more specific folder.".into());
     }
@@ -117,7 +176,6 @@ pub fn contents(
     };
     let mut queue = std::collections::VecDeque::from([PathBuf::new()]);
     let mut visits = 0;
-    let mut budget = TOTAL_BYTES;
     'scan: while let Some(dir) = queue.pop_front() {
         if cancelled() {
             return Ok(Listing::default());
@@ -169,8 +227,11 @@ pub fn contents(
             if !kind.is_dir() && (!kind.is_file() || !fileio::document_extension(&relative)) {
                 continue;
             }
-            #[cfg(windows)]
-            if !item.metadata().is_ok_and(|m| ordinary(&m)) {
+            let Ok(meta) = item.metadata() else {
+                list.skipped += 1;
+                continue;
+            };
+            if !ordinary(&meta) {
                 continue;
             }
             if !searching {
@@ -201,15 +262,26 @@ pub fn contents(
                 queue.push_back(relative);
                 continue;
             }
-            let Some(text) = read_text(
+            if online_only(&meta) {
+                list.skipped += 1;
+                continue;
+            }
+            let text = match read_text(
                 root,
                 item.path()
                     .strip_prefix(root)
                     .map_err(|_| "Invalid folder entry.")?,
                 &mut budget,
-            ) else {
-                list.skipped += 1;
-                continue;
+            ) {
+                Loaded::Text(text) => text,
+                Loaded::Skipped => {
+                    list.skipped += 1;
+                    continue;
+                }
+                Loaded::OverBudget => {
+                    list.truncated = true;
+                    break 'scan;
+                }
             };
             for (index, line) in text.replace("\r\n", "\n").split(['\r', '\n']).enumerate() {
                 if index % 256 == 0 && cancelled() {
@@ -290,6 +362,43 @@ mod tests {
         let list = contents(root, &[], "needle", || false).unwrap();
         assert_eq!(list.entries.len(), MAX_MATCHES);
         assert!(list.truncated);
+    }
+
+    #[test]
+    fn running_out_of_the_total_budget_reports_limit_reached() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for name in ["a.md", "b.md", "c.md"] {
+            fs::write(root.join(name), "needle 123").unwrap();
+        }
+        let list = scan(root, &[], "needle", || false, 25).unwrap();
+        assert_eq!(list.entries.len(), 2);
+        assert_eq!(list.skipped, 0);
+        assert!(list.truncated);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn folders_that_finder_hides_are_skipped() {
+        use std::os::unix::ffi::OsStrExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for dir in ["Library", "Notes"] {
+            fs::create_dir(root.join(dir)).unwrap();
+            fs::write(root.join(dir).join("plan.md"), "needle").unwrap();
+        }
+        let hidden = std::ffi::CString::new(root.join("Library").as_os_str().as_bytes()).unwrap();
+        assert_eq!(
+            unsafe { libc::chflags(hidden.as_ptr(), libc::UF_HIDDEN) },
+            0
+        );
+        let names = |list: Listing| list.entries.into_iter().map(|e| e.name).collect::<Vec<_>>();
+        assert_eq!(names(contents(root, &[], "", || false).unwrap()), ["Notes"]);
+        assert_eq!(
+            names(contents(root, &[], "needle", || false).unwrap()),
+            ["Notes/plan.md"]
+        );
+        assert!(contents(root, &["Library".into()], "", || false).is_err());
     }
 
     #[test]

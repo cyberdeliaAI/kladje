@@ -3,11 +3,12 @@ const KladjeNavigation = (() => {
   "use strict";
 
   const fold = value => value.normalize("NFD").toLowerCase().replace(/\p{M}/gu, "");
-  function score(text, word) {
+  function score(text, word, scattered = true) {
     if (text === word) return 1000;
     const start = text.indexOf(word);
     if (start >= 0) return (start === 0 ? 900 : 800) - Math.min(start, 80);
-    // Favour initials and neighbouring letters over scattered path matches.
+    if (!scattered) return 0;
+    // Favour initials and neighbouring letters over scattered matches.
     let at = 0, points = 0;
     for (const letter of word) {
       const match = text.indexOf(letter, at);
@@ -29,7 +30,9 @@ const KladjeNavigation = (() => {
       const extra = fold(context(entry));
       let total = 0;
       for (const word of words) {
-        const points = Math.max(score(name, word), score(extra, word) * 0.65);
+        // Skipped letters only count in the title. A long folder or menu path
+        // contains almost any short word as scattered letters.
+        const points = Math.max(score(name, word), score(extra, word, false) * 0.65);
         if (!points) { total = 0; break; }
         total += points;
       }

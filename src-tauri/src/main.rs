@@ -1267,7 +1267,17 @@ fn build_menu(app: &AppHandle) -> tauri::Result<()> {
             "Jump to Heading…",
             Some("CmdOrCtrl+Shift+J"),
         )?)
-        .item(&item("goto_line", "Go to Line…", Some("CmdOrCtrl+Alt+G"))?)
+        // On Windows and Linux, Ctrl+Alt+G is AltGr+G, which types ']' on
+        // several keyboard layouts. Ctrl+G is the usual shortcut there.
+        .item(&item(
+            "goto_line",
+            "Go to Line…",
+            Some(if cfg!(target_os = "macos") {
+                "Cmd+Alt+G"
+            } else {
+                "Ctrl+G"
+            }),
+        )?)
         .item(&item("find", "Find and Replace…", Some("CmdOrCtrl+F"))?)
         .item(&item(
             "find_folder",

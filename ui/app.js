@@ -130,7 +130,7 @@
     applyPreviewButtons();
     syncChecks();
   }
-  let sidebarOpen = false, sidebarPage = null;
+  let sidebarOpen = false, sidebarPage = null, outlineModal = false;
   const outlineVisible = () => sidebarOpen && sidebarPage === "outline";
   // Writing to the original file without being asked is opt-in. A save that
   // fails or needs a decision pauses it until an explicit Save settles things.
@@ -409,7 +409,8 @@
       if (!quickOpen.open || entries !== quickOpenEntries) return;
       const nearby = result.entries.filter(entry => !entry.directory && !known.has(key(entry.path)));
       if (!nearby.length) return;
-      const keep = quickOpenActive > 0 ? quickOpenShown[quickOpenActive] : null;
+      // Enter must open the highlighted document, even if a nearby file now ranks higher.
+      const keep = quickOpenActive >= 0 ? quickOpenShown[quickOpenActive] : null;
       entries.push(...nearby.map(entry => ({...entry, nearby:true})));
       filterQuickOpen(keep);
     }).catch(report);
@@ -1657,6 +1658,7 @@
     headingPage = 0;
     headingFilter.value = "";
     filterHeadings();
+    outlineModal = true;
     outline.showModal();
     headingFilter.focus();
   }
@@ -1734,17 +1736,22 @@
   }
   async function showSidebar(page) {
     if (initializing) return;
+    const docked = !narrowOutline.matches;
+    // A compact dialog stays modal after the window grows. Reopen it as the
+    // sidebar (or the reverse) instead of styling a modal as the sidebar.
+    if (outline.open && outlineModal === docked) outline.close();
     if (outline.open && page === sidebarPage) {
       if (page === "files") files.focus();
       else headingFilter.focus();
       return;
     }
     const wasOpen = outline.open;
-    sidebarOpen = !narrowOutline.matches;
+    sidebarOpen = docked;
     els.app.dataset.outline = String(sidebarOpen);
     setSidebarPage(page);
     if (!wasOpen) {
       headingFilter.value = "";
+      outlineModal = !sidebarOpen;
       if (sidebarOpen) outline.show();
       else outline.showModal();
       if (sidebarOpen) remeasureAfterOutlineChange();
