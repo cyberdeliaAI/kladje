@@ -131,6 +131,8 @@ On macOS 13 or later, select a Markdown file in Finder and press Space to see it
 
 Choose **File → Quick Open** (⌘⇧O on macOS, Ctrl+Shift+O elsewhere) to find open documents, recent documents and files beside the current document. Type part of a name or folder path. You can skip letters, so `tdjrn` finds *Tide journal.md*. Select a result with the arrow keys or a click to see a formatted preview of the start of the saved document. Press Enter or double-click to open it. An open document is brought forward with its edits.
 
+On macOS and Windows, Quick Open keeps files marked as online only in the results. Open one to download it. If a local document includes an online-only image, the preview skips that image.
+
 Choose **View → Command Palette** (⇧⌘P on macOS, Ctrl+Shift+P elsewhere) to run any menu command by typing part of its name or menu, such as `table row` or `focus`. Each command shows its shortcut, and switches such as Focus Mode show when they are on.
 
 **Edit → Go to Line** (⌥⌘G or Ctrl+G) takes you to a line in the source. **Edit → Select Next Occurrence** (⌘D or Ctrl+D) selects the word under the cursor. Press it again to add the next match to the selection, then type to edit all selected matches together.
@@ -141,7 +143,7 @@ Choose **View → Files** to browse the current document’s folder. **File → 
 
 **Edit → Find in Folder** (⇧⌘F or Ctrl+Shift+F) searches the saved text of Markdown and plain text files in the displayed folder and its subfolders. Click a matching line to jump to it, or use the arrow keys and Enter. Clear the search to browse again. If a file has unsaved edits, the line may have moved. Use **Find and Replace** to search the current edits.
 
-Search runs locally without an index. It skips hidden files, links, online-only cloud files, common build and dependency folders, and files over 4 MiB. It shows up to 500 matching lines. If you see **Limit reached**, open a smaller folder or narrow the search.
+Search runs locally without an index. It skips hidden files, links, common build and dependency folders, and files over 4 MiB. On macOS and Windows it also skips files and subfolders marked as online only. It shows up to 500 matching lines. If you see **Limit reached**, open a smaller folder or narrow the search.
 
 ### Navigating the document
 

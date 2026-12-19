@@ -67,6 +67,25 @@ pub(crate) fn relative(src: &str) -> Option<PathBuf> {
     Some(p.to_path_buf())
 }
 
+// A local note may embed a cloud-only image. Check each component before
+// Quick Open tries to open it. The actual read still goes through open_relative.
+pub(crate) fn available_for_preview(src: &str, document: &Path) -> bool {
+    let (Some(mut path), Some(relative)) = (document.parent().map(Path::to_owned), relative(src))
+    else {
+        return false;
+    };
+    for part in relative.components() {
+        path.push(part);
+        if !path
+            .symlink_metadata()
+            .is_ok_and(|meta| !meta.is_symlink() && !crate::fileio::online_only(&meta))
+        {
+            return false;
+        }
+    }
+    true
+}
+
 // Pin each directory while opening the next component. A symlink in a supplied
 // image path cannot redirect a read outside the document folder.
 #[cfg(unix)]
@@ -641,6 +660,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let doc = temp.path().join("note.md");
         fs::write(temp.path().join("a b.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        assert!(available_for_preview("a%20b.png", &doc));
+        assert!(!available_for_preview("../a.png", &doc));
         let mut budget = 8;
         assert!(source_url("a%20b.png", Some(&doc), false, &mut budget)
             .unwrap()
@@ -667,6 +688,7 @@ mod tests {
         fs::write(&img, b"\x89PNG\r\n\x1a\n").unwrap();
         let doc = root.path().join("note.md");
         let mut budget = 1024;
+        assert!(!available_for_preview("alias/file.png", &doc));
         assert!(source_url("alias/file.png", Some(&doc), false, &mut budget).is_none());
         assert_eq!(insert_path(&doc, &img, false).unwrap(), None);
         fs::write(root.path().join("image-1.png"), b"original").unwrap();

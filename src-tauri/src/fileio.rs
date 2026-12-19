@@ -45,6 +45,45 @@ pub struct Opened {
     pub version: Version,
 }
 
+// Only automatic reads use this check. Opening a document explicitly may
+// ask the system's cloud provider to retrieve it.
+pub(crate) fn online_only(meta: &std::fs::Metadata) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+        dataless(meta.st_flags())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        requires_recall(meta.file_attributes())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn dataless(flags: u32) -> bool {
+    // Darwin <sys/stat.h>, see Apple TN3150. The libc crate omits this flag.
+    const SF_DATALESS: u32 = 0x4000_0000;
+    flags & SF_DATALESS != 0
+}
+
+#[cfg(windows)]
+fn requires_recall(attributes: u32) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
+    };
+    attributes
+        & (FILE_ATTRIBUTE_OFFLINE
+            | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+            | FILE_ATTRIBUTE_RECALL_ON_OPEN)
+        != 0
+}
+
 pub(crate) fn document_extension(path: &Path) -> bool {
     path.extension().is_some_and(|ext| {
         ["md", "markdown", "mdown", "mkd", "mdx", "txt"]
@@ -88,10 +127,16 @@ pub(crate) struct DocumentExcerpt {
     pub truncated: bool,
 }
 
-pub(crate) fn document_excerpt(path: &Path) -> Result<DocumentExcerpt, String> {
+/// None means the document is online only. Check even recent documents,
+/// which may have been evicted since the folder was listed.
+pub(crate) fn document_excerpt(path: &Path) -> Result<Option<DocumentExcerpt>, String> {
     const PREFIX_BYTES: usize = 8 * 1024;
     const EXCERPT_CHARS: usize = 1200;
     markdown_path(path)?;
+    let meta = path.metadata().map_err(|e| e.to_string())?;
+    if online_only(&meta) {
+        return Ok(None);
+    }
     let (mut bytes, target, truncated) = storage::read_prefix(path, PREFIX_BYTES)?;
     markdown_path(&target)?;
     if truncated {
@@ -121,10 +166,10 @@ pub(crate) fn document_excerpt(path: &Path) -> Result<DocumentExcerpt, String> {
         .char_indices()
         .nth(EXCERPT_CHARS)
         .map_or(text.len(), |(index, _)| index);
-    Ok(DocumentExcerpt {
+    Ok(Some(DocumentExcerpt {
         markdown: text[..end].trim_end().to_owned(),
         truncated: end < text.len() || truncated,
-    })
+    }))
 }
 
 pub fn read_text(path: &Path) -> Result<Decoded, String> {
@@ -325,13 +370,38 @@ pub fn write_document(
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_dataless_files_need_retrieval_on_macos() {
+        assert!(dataless(0x4000_0000 | libc::UF_HIDDEN));
+        assert!(!dataless(libc::UF_HIDDEN));
+        assert!(!dataless(0));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn local_cloud_copies_remain_readable_on_windows() {
+        use windows_sys::Win32::Storage::FileSystem::*;
+        for flag in [
+            FILE_ATTRIBUTE_OFFLINE,
+            FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
+            FILE_ATTRIBUTE_RECALL_ON_OPEN,
+        ] {
+            assert!(requires_recall(flag | FILE_ATTRIBUTE_REPARSE_POINT));
+        }
+        assert!(!requires_recall(
+            FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_UNPINNED
+        ));
+        assert!(!requires_recall(FILE_ATTRIBUTE_NORMAL));
+    }
+
     #[test]
     fn quick_open_reads_an_excerpt_when_the_byte_limit_cuts_unicode() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("notes.md");
         let utf8 = format!("\u{feff}{}📝", "a".repeat(8188));
         std::fs::write(&path, utf8).unwrap();
-        let excerpt = document_excerpt(&path).unwrap();
+        let excerpt = document_excerpt(&path).unwrap().unwrap();
         assert_eq!(excerpt.markdown, "a".repeat(1200));
         assert!(excerpt.truncated);
 
@@ -339,12 +409,12 @@ mod tests {
         let mut utf16 = vec![0xff, 0xfe];
         utf16.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
         std::fs::write(&path, utf16).unwrap();
-        let excerpt = document_excerpt(&path).unwrap();
+        let excerpt = document_excerpt(&path).unwrap().unwrap();
         assert_eq!(excerpt.markdown, "b".repeat(1200));
         assert!(excerpt.truncated);
 
         std::fs::write(&path, "# Café\r\n\r\nFirst paragraph.").unwrap();
-        let excerpt = document_excerpt(&path).unwrap();
+        let excerpt = document_excerpt(&path).unwrap().unwrap();
         assert_eq!(excerpt.markdown, "# Café\n\nFirst paragraph.");
         assert!(!excerpt.truncated);
     }

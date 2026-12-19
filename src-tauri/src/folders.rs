@@ -25,6 +25,8 @@ struct Entry {
     name: String,
     path: PathBuf,
     directory: bool,
+    #[serde(rename = "onlineOnly")]
+    online_only: bool,
     line: Option<usize>,
     excerpt: Option<String>,
 }
@@ -51,24 +53,6 @@ fn ordinary(meta: &fs::Metadata) -> bool {
     // On Windows this covers symlinks and junctions. Other reparse points,
     // such as OneDrive's cloud files and folders, are ordinary entries.
     !meta.is_symlink()
-}
-
-// Reading an online-only OneDrive file would download it, so search skips it.
-fn online_only(meta: &fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        use windows_sys::Win32::Storage::FileSystem::{
-            FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
-        };
-        meta.file_attributes() & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)
-            != 0
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = meta;
-        false
-    }
 }
 
 // The webview may send child names, never an arbitrary root or a parent path.
@@ -152,7 +136,14 @@ pub fn contents(
     query: &str,
     cancelled: impl Fn() -> bool,
 ) -> Result<Listing, String> {
-    scan(root, children, query, cancelled, TOTAL_BYTES)
+    scan(
+        root,
+        children,
+        query,
+        cancelled,
+        TOTAL_BYTES,
+        fileio::online_only,
+    )
 }
 
 fn scan(
@@ -161,6 +152,7 @@ fn scan(
     query: &str,
     cancelled: impl Fn() -> bool,
     mut budget: u64,
+    online_only: impl Fn(&fs::Metadata) -> bool,
 ) -> Result<Listing, String> {
     if query.len() > 1024 || children.len() > MAX_DEPTH {
         return Err("Choose a shorter search or a more specific folder.".into());
@@ -174,6 +166,15 @@ fn scan(
         folder: Some(folder.clone()),
         ..Default::default()
     };
+    if searching {
+        let meta = folder
+            .metadata()
+            .map_err(|e| format!("Could not inspect this folder. {e}"))?;
+        if online_only(&meta) {
+            list.skipped += 1;
+            return Ok(list);
+        }
+    }
     let mut queue = std::collections::VecDeque::from([PathBuf::new()]);
     let mut visits = 0;
     'scan: while let Some(dir) = queue.pop_front() {
@@ -184,7 +185,7 @@ fn scan(
         if !dir.as_os_str().is_empty()
             && !current
                 .symlink_metadata()
-                .is_ok_and(|m| m.is_dir() && ordinary(&m))
+                .is_ok_and(|m| m.is_dir() && ordinary(&m) && !online_only(&m))
         {
             list.skipped += 1;
             continue;
@@ -243,9 +244,15 @@ fn scan(
                     name,
                     path: item.path(),
                     directory: kind.is_dir(),
+                    online_only: online_only(&meta),
                     line: None,
                     excerpt: None,
                 });
+                continue;
+            }
+            // Enumerating a virtual subfolder can also trigger a download.
+            if online_only(&meta) {
+                list.skipped += 1;
                 continue;
             }
             if kind.is_dir() {
@@ -260,10 +267,6 @@ fn scan(
                     continue;
                 }
                 queue.push_back(relative);
-                continue;
-            }
-            if online_only(&meta) {
-                list.skipped += 1;
                 continue;
             }
             let text = match read_text(
@@ -298,6 +301,7 @@ fn scan(
                         name: relative.to_string_lossy().into_owned(),
                         path: item.path(),
                         directory: false,
+                        online_only: false,
                         line: Some(index + 1),
                         excerpt: Some(excerpt(line, &folded, offset)),
                     });
@@ -364,6 +368,41 @@ mod tests {
         assert!(list.truncated);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn cloud_placeholders_are_listed_but_not_searched_or_descended_into() {
+        use std::os::unix::fs::MetadataExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir(root.join("Cloud")).unwrap();
+        fs::write(root.join("Cloud/inside.md"), "needle").unwrap();
+        fs::write(root.join("remote.md"), "needle").unwrap();
+        fs::write(root.join("local.md"), "local needle").unwrap();
+
+        // Treat two specific entries as placeholders without a cloud account.
+        let placeholders =
+            ["Cloud", "remote.md"].map(|name| root.join(name).metadata().unwrap().ino());
+        let scan_folder = |query: &str| {
+            let placeholder = |meta: &fs::Metadata| placeholders.contains(&meta.ino());
+            scan(root, &[], query, || false, TOTAL_BYTES, placeholder).unwrap()
+        };
+        let list = scan_folder("");
+        let flags: Vec<_> = list
+            .entries
+            .iter()
+            .map(|e| (e.name.as_str(), e.online_only))
+            .collect();
+        assert_eq!(
+            flags,
+            [("Cloud", true), ("local.md", false), ("remote.md", true)]
+        );
+        assert_eq!(list.skipped, 0);
+        let found = scan_folder("needle");
+        assert_eq!(found.skipped, 2);
+        assert_eq!(found.entries.len(), 1);
+        assert_eq!(found.entries[0].name, "local.md");
+    }
+
     #[test]
     fn running_out_of_the_total_budget_reports_limit_reached() {
         let tmp = tempfile::tempdir().unwrap();
@@ -371,7 +410,7 @@ mod tests {
         for name in ["a.md", "b.md", "c.md"] {
             fs::write(root.join(name), "needle 123").unwrap();
         }
-        let list = scan(root, &[], "needle", || false, 25).unwrap();
+        let list = scan(root, &[], "needle", || false, 25, fileio::online_only).unwrap();
         assert_eq!(list.entries.len(), 2);
         assert_eq!(list.skipped, 0);
         assert!(list.truncated);

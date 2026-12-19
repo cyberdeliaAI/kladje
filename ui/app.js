@@ -290,6 +290,10 @@
   let quickOpenEntries = [], quickOpenShown = [], quickOpenActive = -1;
   let quickOpenPreviewTimer = 0, quickOpenPreviewRequest = 0;
 
+  function showOnlineOnly() {
+    quickOpenExcerpt.textContent = "Online only — open to download.";
+  }
+
   function previewQuickOpen(entry) {
     clearTimeout(quickOpenPreviewTimer);
     const request = ++quickOpenPreviewRequest;
@@ -301,6 +305,7 @@
       quickOpenExcerpt.textContent = "This document has no saved preview.";
       return;
     }
+    if (entry.onlineOnly) return showOnlineOnly();
     quickOpenExcerpt.textContent = "Loading preview…";
     quickOpenPreviewTimer = setTimeout(async () => {
       let rendered;
@@ -311,6 +316,7 @@
         return;
       }
       if (request !== quickOpenPreviewRequest || !quickOpen.open) return;
+      if (rendered.onlineOnly) return showOnlineOnly();
       if (!rendered.html.trim()) {
         quickOpenExcerpt.textContent = "No text to preview.";
         return;
@@ -365,7 +371,7 @@
       detail.className = "quick-open-result-detail";
       const location = entry.path ? dirname(entry.path) : "";
       const status = !entry.label ? entry.nearby ? "In folder" : "" : entry.label === appWindow.label ? "Current document" : "Open";
-      detail.textContent = [location, status].filter(Boolean).join(" · ");
+      detail.textContent = [location, status, entry.onlineOnly ? "Online only" : ""].filter(Boolean).join(" · ");
       option.append(name, detail);
       option.addEventListener("click", () => {
         selectQuickOpen(index, false);

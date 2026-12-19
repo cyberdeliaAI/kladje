@@ -951,6 +951,36 @@ test("Quick Open previews the selected file and ignores a slower previous respon
   assert.equal(a.rendered.at(-1), second);
 });
 
+test("Quick Open keeps online-only results and waits for an explicit open", async () => {
+  const a = await app({"kladje.recent": '["/notes/cloud-recent.md"]'});
+  a.api.open_documents = () => [];
+  a.api.folder_contents = () => ({entries:[{name:"cloud-nearby.md", path:"/notes/cloud-nearby.md", onlineOnly:true}]});
+  a.api.quick_open_preview = () => ({onlineOnly:true, html:"", truncated:false});
+  a.api.open_document_window = () => {};
+  a.calls.length = 0;
+  await a.menu("quick_open");
+  const filter = a.get("quick-open-filter");
+  filter.value = "cloud";
+  filter.handlers.input();
+  const results = a.get("quick-open-results");
+  assert.equal(results.children.length, 2);
+  // Recent entries are checked by the native preview command.
+  await a.fire(100);
+  const excerpt = a.get("quick-open-excerpt");
+  assert.equal(excerpt.textContent, "Online only — open to download.");
+  // A known placeholder from the folder listing needs no preview request.
+  results.children[1].handlers.click();
+  assert.equal(excerpt.textContent, "Online only — open to download.");
+  assert.equal(a.pending(100), false);
+  assert.deepEqual(a.calls.filter(([cmd]) => cmd === "quick_open_preview").map(([,args]) => args.path),
+    ["/notes/cloud-recent.md"]);
+  assert.ok(!a.calls.some(([cmd]) => cmd === "open_document_window" || cmd === "read_file"));
+  await a.get("quick-open-form").handlers.submit({preventDefault() {}});
+  const opened = a.calls.filter(([cmd]) => cmd === "open_document_window");
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0][1].request.path, "/notes/cloud-nearby.md");
+});
+
 test("a missing recent file and a cancelled Locate keep dirty work and recovery", async () => {
   const path = "/missing/note.md";
   const a = await app({"kladje.recent": JSON.stringify([path])});
