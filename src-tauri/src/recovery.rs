@@ -275,6 +275,11 @@ impl Recovery {
         Ok(draft)
     }
 
+    /// Gives up every draft without deleting it, so `list` offers them again.
+    pub fn release(&mut self) {
+        self.owned.clear();
+    }
+
     pub fn clear(&mut self, id: &str) -> io::Result<()> {
         let dir = self.dir(id)?;
         if self.owned.contains_key(id) {

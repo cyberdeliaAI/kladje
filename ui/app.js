@@ -130,7 +130,7 @@
     applyPreviewButtons();
     syncChecks();
   }
-  let sidebarOpen = false, sidebarPage = null, outlineModal = false;
+  let sidebarOpen = false, sidebarPage = null, lastSidebarPage = "outline", outlineModal = false;
   const outlineVisible = () => sidebarOpen && sidebarPage === "outline";
   // Writing to the original file without being asked is opt-in. A save that
   // fails or needs a decision pauses it until an explicit Save settles things.
@@ -178,7 +178,9 @@
   const basename = (p) => p.slice(Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")) + 1);
   const dirname = (p) => {
     const i = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
-    return i < 0 ? "" : p.slice(0, Math.max(i, 1));
+    // The root of a volume keeps its separator. "C:" alone is another folder.
+    const root = i === 0 || (i === 2 && p[1] === ":");
+    return i < 0 ? "" : p.slice(0, root ? i + 1 : i);
   };
   const extension = (p) => {
     const name = basename(p);
@@ -193,7 +195,7 @@
 
   function resolvePath(dir, relative) {
     const sep = dir.includes("\\") && !dir.includes("/") ? "\\" : "/";
-    const parts = dir.split(/[\\/]/);
+    const parts = dir.replace(/[\\/]$/, "").split(/[\\/]/);
     for (const segment of relative.replace(/\\/g, "/").split("/")) {
       if (segment === "" || segment === ".") continue;
       if (segment === "..") {
@@ -777,7 +779,7 @@
       } else item.setAttribute("role", "menuitem");
       item.dataset.action = action;
       const name = document.createElement("span");
-      name.textContent = action === "format_bar" ? label : label;
+      name.textContent = label;
       item.append(name);
       if (keys) {
         const hint = document.createElement("kbd");
@@ -901,7 +903,7 @@
     shownRecent = key;
     $("start-recent").replaceChildren(...recent.map(path => {
       // The folder name tells same-named files apart. The tooltip has the full path.
-      const item = startButton("recent:" + path, basename(path), basename(dirname(path)), "recent");
+      const item = startButton("recent:" + path, basename(path), basename(dirname(path)) || dirname(path), "recent");
       item.firstElementChild.title = path;
       return item;
     }));
@@ -972,6 +974,9 @@
   window.addEventListener("pointerdown", () => { els.app.dataset.pointerFocus = "true"; }, true);
   window.addEventListener("keydown", event => {
     if (event.key === "Tab" || event.key === "Escape") els.app.dataset.pointerFocus = "false";
+    // WebView2 reloads the page on these keys. That would replace unsaved text
+    // with the file on disk without asking.
+    if (event.key === "F5" || (event.ctrlKey && !event.altKey && event.key.toLowerCase() === "r")) event.preventDefault();
   }, true);
   const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
   function updateExportAppearance() {
@@ -1715,6 +1720,7 @@
   function setSidebarPage(page) {
     if (sidebarPage === "files") files.hide();
     sidebarPage = page;
+    if (page) lastSidebarPage = page;
     ++headingRequest;
     clearTimeout(timers.sidebar);
     $("sidebar-switch").hidden = !page;
@@ -1783,7 +1789,7 @@
   }
   $("sidebar-files").addEventListener("click", () => showSidebar("files").catch(showError));
   $("sidebar-outline").addEventListener("click", () => showSidebar("outline").catch(showError));
-  $("outline-toggle").addEventListener("click", () => runAction(sidebarPage === "files" ? "files" : "document_outline"));
+  $("outline-toggle").addEventListener("click", () => runAction(lastSidebarPage === "files" ? "files" : "document_outline"));
   narrowOutline.addEventListener("change", () => { if (narrowOutline.matches && sidebarOpen) hideOutline(); });
   async function chooseHeading() {
     const line = headingShown[headingActive]?.line;
@@ -2077,7 +2083,29 @@
     if (file.format.encoding === "latin1") notify("Opened as Latin-1 · its encoding will be preserved", 9000);
   }
 
+  // An untouched blank draft makes way for the first file opened from it, so no
+  // empty window stays behind. A file that cannot open here, for example because
+  // it is open elsewhere, takes the ordinary route.
+  async function openInBlank({path, destination}) {
+    if (closing || quitEpoch !== null || doc.path || doc.recovered || editor.textLength() || session.isDirty()) return false;
+    editor.setFrozen(true); // Text typed meanwhile must not be replaced.
+    try {
+      if (!await openPath(path, {silent:true})) return false;
+    } finally {
+      editor.setFrozen(false);
+    }
+    if (viewMode !== "preview") editor.focus();
+    await goToDestination(destination);
+    return true;
+  }
+
+  async function goToDestination(target) {
+    if (target?.line) jumpToSource(target.line);
+    else if (target?.fragment && await renderNow()) jumpFragment(target.fragment);
+  }
+
   async function openWindow(request) {
+    if (request.kind === "open" && await openInBlank(request)) return true;
     await invoke("open_document_window", {request});
     if (request.kind === "open" || request.kind === "import") await rememberPath(request.path, request.kind === "open");
     return true;
@@ -2115,6 +2143,7 @@
     format.encoding === "latin1" && /[^\u0000-\u00ff]/u.test(content);
   const RESTORED_VERSION = "restored version · use Save or Save As";
   const DISK_VERSION_CHANGED = "the file changed on disk · use Save or Save As";
+  const FILE_MISSING = "the file was moved or deleted · use Save As";
 
   function autosaveReady() {
     if (!autosave || initializing || !doc.path || !doc.version || doc.recovered || !session.isDirty()) return false;
@@ -2873,9 +2902,23 @@
       record();
       return;
     }
+    // Git and sync tools can put the same bytes back as a new file. Edits in this
+    // window are still based on them, so only the baseline for Save is new.
+    if (session.isDirty() && version?.target === doc.version.target && version.digest === doc.version.digest) {
+      await invoke("accept_reload", {path, version});
+      if (session.document !== before.document) return;
+      doc.version = version;
+      doc.ignoredVersion = null;
+      pendingConflict = null;
+      if ([DISK_VERSION_CHANGED, FILE_MISSING].includes(autosavePauseReason)) autosavePauseReason = "";
+      setAutosaveNotice(autosavePauseReason);
+      record();
+      schedule("autosave", requestAutosave, AUTOSAVE_IDLE);
+      return;
+    }
     autosavePauseReason = DISK_VERSION_CHANGED;
     if (!version) {
-      autosavePauseReason = "the file was moved or deleted · use Save As";
+      autosavePauseReason = FILE_MISSING;
       setAutosaveNotice(autosavePauseReason);
       if (previous && !previous.stamp && !stamp) return;
       session.requireSave();
@@ -3346,7 +3389,11 @@
     task: () => editor.toggleList("task"),
     quote: () => editor.toggleList("quote"),
     codeblock: () =>
-      editor.insertBlock((selected) => ({ text: "```\n" + selected + "\n```", selectFrom: 3, selectTo: 3 })),
+      editor.insertBlock((selected) => {
+        // Code that holds a fence of its own needs a longer one around it.
+        const fence = "`".repeat(Math.max(3, ...Array.from(selected.matchAll(/`{3,}/g), run => run[0].length + 1)));
+        return { text: fence + "\n" + selected + "\n" + fence, selectFrom: fence.length, selectTo: fence.length };
+      }),
     table: () => editor.insertTemplate("table"),
     mermaid: () => editor.insertTemplate("mermaid"),
     table_grid: () => editGrid(),
@@ -3418,14 +3465,26 @@
     return $("table-grid").open || $("diagram-viewer").open || (outline.open && !sidebarOpen) || quickOpen.open || palette.open || comparison.open || versionsDialog.open || settings.open || rename.open;
   }
 
+  // The webview offers Reload in its own menu wherever it finds no text, link or
+  // image to act on. See the F5 shortcut for what a reload does.
+  function hasNativeMenu({target, clientX, clientY}) {
+    if (target.closest("input, textarea, [contenteditable='true'], a[href], img")) return true;
+    const selection = window.getSelection();
+    if (!selection.rangeCount || selection.isCollapsed) return false;
+    const at = document.caretRangeFromPoint(clientX, clientY);
+    return Boolean(at) && selection.getRangeAt(0).comparePoint(at.startContainer, at.startOffset) === 0;
+  }
+
+  let editorMenu = null, menuId = 0;
+  document.addEventListener("contextmenu", event => {
+    editorMenu = null;
+    if (!hasNativeMenu(event)) return event.preventDefault();
+    if (!(onMac || onWindows) || !event.isTrusted || initializing || closing || modalOpen()) return;
+    const menu = editor.contextMenuAt(event);
+    if (menu) editorMenu = {menu, id: ++menuId, time: performance.now(), taken: false};
+  }, true);
+
   if (onMac || onWindows) {
-    let editorMenu = null, menuId = 0;
-    document.addEventListener("contextmenu", event => {
-      editorMenu = null;
-      if (!event.isTrusted || initializing || closing || modalOpen()) return;
-      const menu = editor.contextMenuAt(event);
-      if (menu) editorMenu = {menu, id: ++menuId, time: performance.now(), taken: false};
-    }, true);
     // The webview asks for the right-click context before showing its native menu.
     window.kladjeEditorMenu = {
       take() {
@@ -3507,11 +3566,7 @@
       catch (error) { store.remove("bounds"); report(error); }
     }
     const target = {target:appWindow.label};
-    const navigate = async () => {
-      const target = await invoke("take_destination");
-      if (target?.line) jumpToSource(target.line);
-      else if (target?.fragment && await renderNow()) jumpFragment(target.fragment);
-    };
+    const navigate = async () => goToDestination(await invoke("take_destination"));
     await T.event.listen("prepare-quit", event => prepareQuit(event.payload), target);
     await T.event.listen("cancel-quit", ({payload}) => {
       cancelledThrough = Math.max(cancelledThrough, payload);

@@ -61,18 +61,31 @@ impl Store {
         }
     }
 
+    /// The list on disk, which another running copy of Kladje may have changed.
+    /// Recent documents are a convenience: a damaged list starts again.
+    fn stored(&self, seed: Option<History>) -> Result<History, String> {
+        let known = self.current.clone();
+        match std::fs::read(&self.file) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)
+                .ok()
+                .or(known)
+                .unwrap_or_default()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Ok(known.or(seed).unwrap_or_default())
+            }
+            Err(e) => known.ok_or_else(|| format!("Could not read recent documents: {e}")),
+        }
+    }
+
     pub fn update(&mut self, change: Change, seed: Option<History>) -> Result<History, String> {
         if let (Change::Read, Some(current)) = (&change, self.current.as_ref()) {
             return Ok(current.clone());
         }
-        let mut next = match self.current.as_ref() {
-            Some(current) => current.clone(),
-            None => match std::fs::File::open(&self.file) {
-                Ok(file) => serde_json::from_reader(file)
-                    .map_err(|e| format!("Could not read recent documents: {e}"))?,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => seed.unwrap_or_default(),
-                Err(e) => return Err(e.to_string()),
-            },
+        // Clearing never depends on what the old list looks like.
+        let mut next = if matches!(change, Change::Clear) {
+            History::default()
+        } else {
+            self.stored(seed)?
         };
         match change {
             Change::Read => (),
@@ -88,7 +101,7 @@ impl Store {
                 next.places.retain(|item| item.path != place.path);
                 next.places.insert(0, place);
             }
-            Change::Clear => next = History::default(),
+            Change::Clear => (),
         }
         let mut seen = std::collections::HashSet::new();
         next.paths.retain(|p| {
@@ -185,5 +198,45 @@ mod tests {
             .unwrap()
             .paths
             .is_empty());
+    }
+
+    #[test]
+    fn a_damaged_list_is_replaced_instead_of_failing_every_open() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("history.json");
+        let path = tmp.path().join("a.md").to_string_lossy().into_owned();
+        for damage in ["{bad", "", "[1, 2]"] {
+            std::fs::write(&file, damage).unwrap();
+            assert!(Store::new(file.clone()).update(Change::Clear, None).is_ok());
+            std::fs::write(&file, damage).unwrap();
+            let mut store = Store::new(file.clone());
+            let touch = Change::Touch {
+                path: path.clone(),
+                resume: true,
+            };
+            assert_eq!(
+                store.update(touch, None).unwrap().paths,
+                std::slice::from_ref(&path)
+            );
+            let read = Store::new(file.clone()).update(Change::Read, None).unwrap();
+            assert_eq!(read.paths, std::slice::from_ref(&path));
+        }
+    }
+
+    #[test]
+    fn two_running_copies_keep_each_others_documents() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("history.json");
+        let path = |name: &str| tmp.path().join(name).to_string_lossy().into_owned();
+        let touch = |name: &str| Change::Touch {
+            path: path(name),
+            resume: true,
+        };
+        let (mut one, mut two) = (Store::new(file.clone()), Store::new(file.clone()));
+        one.update(Change::Read, None).unwrap();
+        two.update(Change::Read, None).unwrap();
+        one.update(touch("a.md"), None).unwrap();
+        let both = two.update(touch("b.md"), None).unwrap();
+        assert_eq!(both.paths, [path("b.md"), path("a.md")]);
     }
 }

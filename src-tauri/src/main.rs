@@ -47,20 +47,23 @@ fn setup(
     state: State<'_, AppState>,
     docs: Windows<'_>,
 ) -> Result<Setup, String> {
+    let (launch, reopen) = {
+        let mut docs = lock(&docs)?;
+        let doc = docs.get(window.label())?;
+        (doc.launch.take(), doc.restart())
+    };
     Ok(Setup {
         syntax_css_light: state.renderer.syntax_css_light.clone(),
         syntax_css_dark: state.renderer.syntax_css_dark.clone(),
         id_prefix: PREVIEW_ID_PREFIX,
-        launch: lock(&docs)?.get(window.label())?.launch.take(),
-        pending_open: (window.label() == "main")
-            .then(|| {
-                state
-                    .pending_open
-                    .lock()
-                    .ok()
-                    .and_then(|mut p| p.pop_front())
-            })
-            .flatten(),
+        launch,
+        pending_open: reopen
+            .map(|path| path.to_string_lossy().into_owned())
+            .or_else(|| {
+                (window.label() == "main")
+                    .then(|| state.pending_open.lock().ok()?.pop_front())
+                    .flatten()
+            }),
     })
 }
 

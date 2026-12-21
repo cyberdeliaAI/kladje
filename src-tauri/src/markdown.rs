@@ -539,7 +539,10 @@ pub fn table_of_contents(markdown: &str) -> Result<String, String> {
             }
             let mut label = String::new();
             for ch in text.chars() {
-                if matches!(ch, '\\' | '[' | ']' | '*' | '_' | '`' | '<' | '>') {
+                if matches!(
+                    ch,
+                    '\\' | '[' | ']' | '*' | '_' | '`' | '<' | '>' | '~' | '^' | '=' | '$'
+                ) {
                     label.push('\\');
                 }
                 label.push(ch);
@@ -992,6 +995,13 @@ mod tests {
                 html.contains(&format!("id=\"{anchor}\"")),
                 "{anchor} in {html}"
             );
+        }
+        // Characters that would start other formatting stay plain text.
+        let toc =
+            table_of_contents("## Pay \\$5 or \\$6 \\=\\=now\\=\\= \\~~x\\~~ 2\\^3\\^\n").unwrap();
+        let html = preview(&toc);
+        for markup in ["<mark", "<sup", "<sub", "<del", "math"] {
+            assert!(!html.contains(markup), "{markup} in {html}");
         }
         // Several first-level headings are all listed; no headings, no list.
         assert_eq!(

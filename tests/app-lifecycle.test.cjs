@@ -148,7 +148,7 @@ async function app(initial = {}, configure = () => {}, drawImage, platform = "")
     return entry[1].fn();
   }
   const pending = delay => [...pendingTimers.values()].some(timer => timer.fn.name !== "pollDisk" && timer.delay === delay);
-  return { settings: () => nativeSettings, media, comparisons, children, history:()=>history, disk, api, calls, dialog, events, get, values, fire, pending, hooks, clock, rendered, view, editorApi: win.KladjeEditor, format: (...active) => formatChanged(new Set(active)), editorMenu: win.kladjeEditorMenu, pollDisk: () => fire(null,"pollDisk"), menu: id => events.menu({payload: id}), edit: v => view.replaceText(v), text: view.getText };
+  return { window: win, document: context.document, settings: () => nativeSettings, media, comparisons, children, history:()=>history, disk, api, calls, dialog, events, get, values, fire, pending, hooks, clock, rendered, view, editorApi: win.KladjeEditor, format: (...active) => formatChanged(new Set(active)), editorMenu: win.kladjeEditorMenu, pollDisk: () => fire(null,"pollDisk"), menu: id => events.menu({payload: id}), edit: v => view.replaceText(v), text: view.getText };
 }
 
 test("View and Settings share the preview buttons preference across windows and restarts", async () => {
@@ -1300,16 +1300,16 @@ test("Windows offers Markdown commands without cancelling the webview's context 
   const a = await app({}, undefined, undefined, "Win32");
   const executed = [];
   a.view.setHeading = level => executed.push(level);
-  a.view.contextMenuAt = ({target}) => target === "preview" ? null : {
-    tableCommands: target === "table" ? ["edit", "format", "moveDown"] : null,
-    imageCommands: target === "image" ? ["image_size_50", "image_size_original"] : null,
+  a.view.contextMenuAt = ({target: {name}}) => name === "preview" ? null : {
+    tableCommands: name === "table" ? ["edit", "format", "moveDown"] : null,
+    imageCommands: name === "image" ? ["image_size_50", "image_size_original"] : null,
     restoreSelection() { executed.push("selection"); return true; },
     chooseTable(command) { executed.push(command); },
     chooseImage(command) { executed.push(command); },
   };
-  const menuAt = target => {
+  const menuAt = name => {
     a.events.contextmenu({
-      isTrusted: true, target,
+      isTrusted: true, target: {name, closest: () => true},
       preventDefault() { assert.fail("WebView2 should show its own menu"); },
     });
     return JSON.parse(a.editorMenu.take());
@@ -1328,6 +1328,31 @@ test("Windows offers Markdown commands without cancelling the webview's context 
   a.editorMenu.choose(image.id, "image_size_50", "image");
   assert.equal(menuAt("preview"), null);
   assert.deepEqual(executed, ["selection", 2, "moveDown", "format", "image_size_50"]);
+});
+
+test("the page cannot be reloaded from the webview's own menu or shortcuts", async () => {
+  const a = await app();
+  let selection = {rangeCount: 0, isCollapsed: true}, prevented;
+  a.window.getSelection = () => selection;
+  a.document.caretRangeFromPoint = x => ({startContainer: "text", startOffset: x});
+  const at = (name, event) => {
+    prevented = false;
+    a.events[name]({isTrusted: true, preventDefault() { prevented = true; }, ...event});
+    return prevented;
+  };
+  const statusBar = {closest: () => null}, link = {closest: selector => selector.includes("a[href]")};
+  a.view.contextMenuAt = () => null;
+  assert.equal(at("contextmenu", {target: statusBar, clientX: 5, clientY: 5}), true);
+  assert.equal(at("contextmenu", {target: link, clientX: 5, clientY: 5}), false);
+  // Selected text keeps Copy and Look Up; a selection elsewhere changes nothing.
+  selection = {rangeCount: 1, isCollapsed: false, getRangeAt: () => ({comparePoint: (_, x) => x > 10 ? 1 : 0})};
+  assert.equal(at("contextmenu", {target: statusBar, clientX: 5, clientY: 5}), false);
+  assert.equal(at("contextmenu", {target: statusBar, clientX: 50, clientY: 5}), true);
+  assert.equal(at("keydown", {key: "F5"}), true);
+  assert.equal(at("keydown", {key: "r", ctrlKey: true}), true);
+  assert.equal(at("keydown", {key: "R", ctrlKey: true, shiftKey: true}), true);
+  assert.equal(at("keydown", {key: "r"}), false);
+  assert.equal(at("keydown", {key: "r", ctrlKey: true, altKey: true}), false);
 });
 
 test("the command palette lists menu commands, finds them by name or menu and runs one", async () => {
@@ -2905,4 +2930,118 @@ test("choosing a folder is optional and cancelling never replaces the current do
   assert.equal(a.get("folder-empty").hidden,true);
   assert.equal(a.text(),"");
   assert.equal(a.get("doc-name").title,"Not saved yet");
+});
+
+test("the same bytes put back as a new file are the new baseline, not a conflict", async () => {
+  const a = await app({"kladje.autosave":"true"}, ({disk}) => { disk.version = {target:disk.path, digest:"same", identity:"1"}; });
+  let prompts = 0;
+  a.dialog.ask = () => { prompts++; return false; };
+  await a.pollDisk();
+  a.edit("local words");
+  const replaced = a.disk.version = {target:a.disk.path, digest:"same", identity:"2"};
+  await a.events.focus();
+  assert.equal(prompts, 0);
+  assert.equal(a.text(), "local words");
+  assert.equal(writes(a), 0, "the edits still have to be saved");
+  assert.doesNotMatch(a.get("notice").textContent || "", /paused|changed on disk/);
+  let expected;
+  const save = a.api.write_file;
+  a.api.write_file = args => { expected = args.expected; return save(args); };
+  await a.fire(2000);
+  assert.deepEqual(expected, replaced, "autosave goes on against the file as it is now");
+
+  // The same after the file was away for a moment.
+  a.edit("more words");
+  a.disk.version = null;
+  await a.events.focus();
+  assert.match(a.get("notice").textContent, /moved or deleted/);
+  a.disk.version = {...replaced, identity:"3"};
+  await a.events.focus();
+  assert.equal(prompts, 0);
+  assert.equal(a.text(), "more words");
+  await a.fire(2000);
+  assert.equal(expected.identity, "3");
+  // Different bytes are still a conflict.
+  a.edit("other words");
+  a.disk.version = {...replaced, digest:"external"};
+  await a.events.focus();
+  assert.equal(prompts, 1);
+});
+
+test("the sidebar button returns to the page that was open last", async () => {
+  const a = await app();
+  a.api.document_headings = () => [];
+  const button = a.get("outline-toggle").handlers;
+  await button.click();
+  assert.equal(a.get("files-panel").hidden, true, "a new window starts with the outline");
+  await a.menu("files");
+  await button.click();
+  assert.equal(a.get("outline").open, false);
+  await button.click();
+  assert.equal(a.get("outline").open, true);
+  assert.equal(a.get("files-panel").hidden, false);
+});
+
+test("a document at the root of a volume keeps a valid path when it is renamed", async () => {
+  for (const [path, renamed] of [["/a.md", "/b.md"], ["C:\\a.md", "C:\\b.md"], ["C:\\notes\\a.md", "C:\\notes\\b.md"], ["\\\\server\\share\\a.md", "\\\\server\\share\\b.md"]]) {
+    const a = await app({}, ({disk}) => { disk.path = path; disk.version = {target:path, digest:"a"}; });
+    const moves = [];
+    a.api.move_document = ({from, to}) => { moves.push([from, to]); return {target:to, digest:"a"}; };
+    const renaming = a.menu("rename");
+    await new Promise(setImmediate);
+    a.get("rename-name").value = "b.md";
+    await a.get("rename-form").handlers.submit({preventDefault() {}});
+    a.get("rename").handlers.close();
+    await renaming;
+    assert.deepEqual(moves, [[path, renamed]]);
+  }
+});
+
+test("a code block around selected fences gets a longer fence", async () => {
+  const a = await app();
+  const blocks = [];
+  let selected = "let a = 1;";
+  a.view.insertBlock = build => blocks.push(build(selected));
+  await a.menu("codeblock");
+  selected = "```js\n1\n```";
+  await a.menu("codeblock");
+  assert.deepEqual(blocks.map(block => block.text), ["```\nlet a = 1;\n```", "````\n```js\n1\n```\n````"]);
+  assert.deepEqual(blocks.map(block => block.selectFrom), [3, 4], "the cursor waits where the language goes");
+});
+
+test("the first file opens in an untouched blank window and never replaces text", async () => {
+  const blank = configure => app({}, bridge => {
+    bridge.disk.path = null;
+    bridge.api.setup = () => ({launch: {kind:"new"}});
+    bridge.api.open_document_window = ({request}) => { opened.push(request); };
+    bridge.api.read_file = ({path}) => ({path, content:"found\ntext", format:{encoding:"utf8", eol:"lf"}, version:{target:path, digest:"b"}});
+    bridge.dialog.open = () => "/notes/b.md";
+    configure?.(bridge);
+  });
+  let opened = [];
+  let a = await blank();
+  const frozen = [];
+  a.view.setFrozen = value => frozen.push([value, a.text()]);
+  await a.menu("open");
+  assert.equal(a.text(), "found\ntext");
+  assert.match(a.get("doc-name").title, /^\/notes\/b\.md$/);
+  assert.deepEqual(frozen, [[true, ""], [false, "found\ntext"]], "nothing can be typed while the file loads");
+  assert.deepEqual(opened, []);
+  assert.equal(a.history().lastPath, "/notes/b.md");
+  await a.menu("open");
+  assert.equal(opened.length, 1, "the next file has its own window");
+
+  opened = [];
+  a = await blank();
+  a.edit("a thought");
+  await a.menu("open");
+  assert.equal(a.text(), "a thought");
+  assert.equal(opened.length, 1);
+
+  // Open in another window, or not readable: that route focuses or explains.
+  opened = [];
+  a = await blank(({api}) => { api.read_file = () => { throw "This file is open in another Kladje window."; }; });
+  await a.menu("open");
+  assert.equal(a.text(), "");
+  assert.deepEqual(opened.map(request => request.path), ["/notes/b.md"]);
 });

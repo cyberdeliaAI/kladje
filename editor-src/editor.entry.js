@@ -5,20 +5,21 @@
 
 import { tableGrid, diagramViewer } from "./preview-tools.mjs";
 import { paragraphFocus, typewriter } from "./writing-modes.mjs";
-import { inlineCodeChange } from "./inline-code.mjs";
+import { adjustable } from "./adjustable.mjs";
+import { inlineWrapChange, linkChange } from "./inline-wrap.mjs";
 import { activeInlineFormats } from "./inline-format-state.mjs";
 import { changedSections, compareView } from "./compare.mjs";
 import { documentLanguage } from "./markdown-language.mjs";
 import { spreadsheetPaste, urlOverSelection } from "./smart-paste.mjs";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { expandBlockTemplate, tableTemplate, mermaidTemplate } from "./block-templates.mjs";
-import { adjacentTableCell, tableRowChange } from "./table-row.mjs";
+import { adjacentTableCell } from "./table-row.mjs";
 import { changeTable, escapeCell, readTable, tableEdit, tableMenuActions, tableTransaction } from "./table-edit.mjs";
 import { imageAt, imageMenuActions, resizeImage } from "./image-size.mjs";
 import { footnoteChange } from "./footnote.mjs";
 import { tocBlock, tocUpdate } from "./toc.mjs";
 import { counts, counted, counting, codePoints, countLimit, selectedProseWords, totals } from "./statistics.mjs";
-import { EditorState, EditorSelection, Compartment, Text } from "@codemirror/state";
+import { EditorState, EditorSelection, Text } from "@codemirror/state";
 import {
   EditorView,
   lineNumbers,
@@ -74,17 +75,13 @@ const LIST_PATTERNS = {
 
 function create(parent, options = {}) {
   const { onChange, onSelection, onFormatting, onStatistics, placeholderText = "" } = options;
-  let cleanDoc = null;
-  const layout = new Compartment();
-  const input = new Compartment();
-  const pairs = new Compartment();
-  const modes = new Compartment();
-  let modeExtensions = [];
-  let pairing = true;
   const pairKeys = [closeBrackets(),keymap.of(closeBracketsKeymap)];
-  let layoutExtensions = [EditorView.lineWrapping];
+  const layout = adjustable([EditorView.lineWrapping]);
+  const input = adjustable([]);
+  const pairs = adjustable(pairKeys);
+  const modes = adjustable([]);
 
-  const extensions = [
+  const extensions = () => [
     history(),
     drawSelection(),
     dropCursor(),
@@ -95,10 +92,10 @@ function create(parent, options = {}) {
     indentUnit.of("    "),
     counts,
     counting,
-    layout.of(layoutExtensions),
-    input.of([]),
-    pairs.of(pairKeys),
-    modes.of(modeExtensions),
+    layout.extension(),
+    input.extension(),
+    pairs.extension(),
+    modes.extension(),
     codeFolding(),
     EditorState.phrases.of({"Go to line":"Go to Line", go:"Go", next:"Next",previous:"Previous",replace:"Replace","replace all":"Replace all","match case":"Match case","by word":"Whole word"}),
 
@@ -136,13 +133,12 @@ function create(parent, options = {}) {
 
   function createState(text) {
     const doc = Text.of(text.split("\n"));
-    return EditorState.create({doc, extensions:[extensions,documentLanguage(doc)]});
+    return EditorState.create({doc, extensions:[extensions(),documentLanguage(doc)]});
   }
   const view = new EditorView({
     parent,
     state: createState(""),
   });
-  cleanDoc = view.state.doc;
 
   const lineRange = (state, range) => ({
     first: state.doc.lineAt(range.from).number,
@@ -216,16 +212,9 @@ function create(parent, options = {}) {
 
   const api = {
     setFrozen(frozen) {
-      view.dispatch({effects:input.reconfigure(frozen ? [
+      view.dispatch({effects:input.set(frozen ? [
         EditorState.readOnly.of(true), EditorView.editable.of(false), EditorState.changeFilter.of(() => false),
       ] : [])});
-    },
-    insertTableRow() {
-      const change = tableRowChange(view.state);
-      if (!change) return false;
-      view.dispatch(change);
-      view.focus();
-      return true;
     },
     insertTemplate(kind) {
       const text = kind === "table" ? tableTemplate : mermaidTemplate;
@@ -303,10 +292,9 @@ function create(parent, options = {}) {
     foldAll() { foldAll(view); view.focus(); },
     unfoldAll() { unfoldAll(view); view.focus(); },
     setWritingModes(focus, center) {
-      modeExtensions = [focus ? paragraphFocus : [], center ? typewriter : []];
-      view.dispatch({effects:modes.reconfigure(modeExtensions)});
+      view.dispatch({effects:modes.set([focus ? paragraphFocus : [], center ? typewriter : []])});
     },
-    setPairing(value) { pairing=value; view.dispatch({effects:pairs.reconfigure(value?pairKeys:[])}); },
+    setPairing(value) { view.dispatch({effects:pairs.set(value?pairKeys:[])}); },
     pasteTable(text) {
       const change = spreadsheetPaste(view.state, text);
       if (!change) return false;
@@ -339,8 +327,7 @@ function create(parent, options = {}) {
     textLength: () => view.state.doc.length,
     selection: () => view.state.selection,
     configureLayout({wrap, gutter}) {
-      layoutExtensions = [wrap ? EditorView.lineWrapping : [], gutter ? lineNumbers() : []];
-      view.dispatch({effects: layout.reconfigure(layoutExtensions)});
+      view.dispatch({effects: layout.set([wrap ? EditorView.lineWrapping : [], gutter ? lineNumbers() : []])});
     },
     statistics() {
       const count = totals(view.state);
@@ -350,9 +337,6 @@ function create(parent, options = {}) {
     /** Replace the whole document; this starts a fresh undo history. */
     setText(text) {
       view.setState(createState(text));
-      view.dispatch({effects:pairs.reconfigure(pairing ? pairKeys : [])});
-      view.dispatch({effects: layout.reconfigure(layoutExtensions)});
-      cleanDoc = view.state.doc;
       view.scrollDOM.scrollTop = 0;
       onFormatting?.(activeInlineFormats(view.state));
     },
@@ -375,15 +359,6 @@ function create(parent, options = {}) {
       return true;
     },
 
-    isClean: () => cleanDoc !== null && view.state.doc.eq(cleanDoc),
-    markClean() {
-      cleanDoc = view.state.doc;
-    },
-    /** Treat the current content as unsaved (e.g. right after an import). */
-    markDirty() {
-      cleanDoc = null;
-    },
-
     focus: () => view.focus(),
     undo: () => undo(view),
     redo: () => redo(view),
@@ -394,51 +369,7 @@ function create(parent, options = {}) {
     /** Toggle an inline marker such as ** or ` around every selection. */
     toggleWrap(marker) {
       const { state } = view;
-      const len = marker.length;
-      const ch = marker[0];
-      // `*` and `**` share a character: one star is italic, two bold, three both.
-      const present = (run) => (ch === "*" ? (len === 1 ? run % 2 === 1 : run >= 2) : run >= len);
-      const runBefore = (pos) => {
-        let n = 0;
-        while (n < 3 && pos - n > 0 && state.sliceDoc(pos - n - 1, pos - n) === ch) n++;
-        return n;
-      };
-      const runAfter = (pos) => {
-        let n = 0;
-        while (n < 3 && state.sliceDoc(pos + n, pos + n + 1) === ch) n++;
-        return n;
-      };
-      const tr = state.changeByRange((range) => {
-        if (marker === "`") return inlineCodeChange(state, range);
-        const text = state.sliceDoc(range.from, range.to);
-        if (present(Math.min(runBefore(range.from), runAfter(range.to)))) {
-          return {
-            changes: [
-              { from: range.from - len, to: range.from },
-              { from: range.to, to: range.to + len },
-            ],
-            range: EditorSelection.range(range.from - len, range.to - len),
-          };
-        }
-        const lead = /^(.)\1{0,2}/.exec(text);
-        const trail = /(.)\1{0,2}$/.exec(text);
-        const inner =
-          lead && trail && lead[1] === ch && trail[1] === ch ? Math.min(lead[0].length, trail[0].length) : 0;
-        if (text.length >= 2 * len && present(inner)) {
-          return {
-            changes: { from: range.from, to: range.to, insert: text.slice(len, -len) },
-            range: EditorSelection.range(range.from, range.to - 2 * len),
-          };
-        }
-        return {
-          changes: [
-            { from: range.from, insert: marker },
-            { from: range.to, insert: marker },
-          ],
-          range: EditorSelection.range(range.from + len, range.to + len),
-        };
-      });
-      view.dispatch(tr, { scrollIntoView: true, userEvent: "input" });
+      view.dispatch(state.changeByRange(range => inlineWrapChange(state, range, marker)), { scrollIntoView: true, userEvent: "input" });
       view.focus();
     },
 
@@ -467,8 +398,11 @@ function create(parent, options = {}) {
         }
       }
       const single = state.selection.ranges.length === 1 && state.selection.main.empty;
+      let number = 0;
       editLines((text, index) => {
+        if (index === 0) number = 0;
         if (!text.trim() && !single) return null;
+        number++;
         if (any && allHave) {
           const m = pattern.exec(text);
           return m[1] + text.slice(m[0].length);
@@ -477,7 +411,7 @@ function create(parent, options = {}) {
         const indent = /^\s*/.exec(bare)[0];
         const body = bare.slice(indent.length);
         const marker =
-          kind === "bullet" ? "- " : kind === "task" ? "- [ ] " : kind === "numbered" ? `${index + 1}. ` : "> ";
+          kind === "bullet" ? "- " : kind === "task" ? "- [ ] " : kind === "numbered" ? `${number}. ` : "> ";
         return indent + marker + body;
       });
     },
@@ -493,25 +427,7 @@ function create(parent, options = {}) {
     /** Insert a link; the part the user most likely wants to type is selected. */
     insertLink() {
       const { state } = view;
-      const tr = state.changeByRange((range) => {
-        const text = state.sliceDoc(range.from, range.to);
-        if (/^(https?:\/\/|mailto:|www\.)\S+$/i.test(text)) {
-          return {
-            changes: { from: range.from, to: range.to, insert: `[](${text})` },
-            range: EditorSelection.cursor(range.from + 1),
-          };
-        }
-        const label = text || "text";
-        const insert = `[${label}](url)`;
-        const urlFrom = range.from + label.length + 3;
-        return {
-          changes: { from: range.from, to: range.to, insert },
-          range: text
-            ? EditorSelection.range(urlFrom, urlFrom + 3)
-            : EditorSelection.range(range.from + 1, range.from + 1 + label.length),
-        };
-      });
-      view.dispatch(tr, { scrollIntoView: true, userEvent: "input" });
+      view.dispatch(state.changeByRange(range => linkChange(state, range)), { scrollIntoView: true, userEvent: "input" });
       view.focus();
     },
 
