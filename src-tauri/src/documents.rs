@@ -544,16 +544,19 @@ mod races {
             assert_eq!(&std::fs::read_to_string(&path).unwrap(), winner);
         });
     }
-    #[cfg(unix)]
     #[test]
     fn retargeted_symlink_cannot_rebind_or_save_over_another_dirty_owner() {
+        #[cfg(unix)]
+        use std::os::unix::fs::symlink;
+        #[cfg(windows)]
+        use std::os::windows::fs::symlink_file as symlink;
         let tmp = tempfile::tempdir().unwrap();
         let first = tmp.path().join("one.md");
         let second = tmp.path().join("two.md");
         std::fs::write(&first, "one").unwrap();
         std::fs::write(&second, "two").unwrap();
         let alias = tmp.path().join("alias.md");
-        std::os::unix::fs::symlink(&first, &alias).unwrap();
+        symlink(&first, &alias).unwrap();
         let mut docs = Documents::new(tmp.path().join("drafts"));
         docs.bind("main", &alias).unwrap();
         let Route::Create(owner) = docs
@@ -566,7 +569,7 @@ mod races {
             panic!()
         };
         std::fs::remove_file(&alias).unwrap();
-        std::os::unix::fs::symlink(&second, &alias).unwrap();
+        symlink(&second, &alias).unwrap();
         assert!(docs
             .bind_version("main", &alias, &storage::version(&second).unwrap().unwrap())
             .is_err());

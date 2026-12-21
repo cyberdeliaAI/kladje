@@ -469,14 +469,13 @@ mod tests {
         assert!(html.contains("img-src data:") && html.contains("alt=\"Missing\""));
     }
 
-    #[cfg(unix)]
     #[test]
     fn export_rejects_alias_of_open_document() {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("note.md");
         let destination = dir.path().join("export.html");
         std::fs::write(&source, "source").unwrap();
-        std::os::unix::fs::symlink(&source, &destination).unwrap();
+        crate::symlink::to_file(&source, &destination).unwrap();
         let baseline = crate::storage::version(&destination).unwrap();
         assert!(write_html(&destination, "output", Some(&source), baseline.as_ref()).is_err());
         assert_eq!(std::fs::read(&source).unwrap(), b"source");

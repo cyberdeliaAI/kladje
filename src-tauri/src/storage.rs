@@ -83,6 +83,8 @@ pub fn protected_copy(requested: &Path, bytes: &[u8]) -> Result<Written, String>
             .map_err(|e| file_error("copy", requested, e))?,
         bytes,
     );
+    // Windows refuses to rename a folder while a file inside it is open.
+    drop(file);
     fs::rename(dir.path(), &folder).map_err(|e| file_error("copy", requested, e))?;
     // The staging directory no longer exists under its old name.
     let _ = dir.keep();
@@ -811,14 +813,14 @@ mod tests {
         assert_eq!(dir.path().read_dir().unwrap().count(), 1);
     }
 
-    #[cfg(unix)]
     #[test]
     fn read_only_target_remains_intact() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("read-only.md");
         fs::write(&path, b"original").unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
         let expected = version(&path).unwrap();
         assert!(replace(&path, b"other", expected.as_ref()).is_err());
         assert_eq!(fs::read(&path).unwrap(), b"original");
@@ -869,16 +871,17 @@ mod tests {
         assert_eq!(&value, data);
     }
 
-    #[cfg(unix)]
     #[test]
     fn symlink_survives_success_and_failure() {
-        use std::os::unix::fs::{symlink, PermissionsExt};
+        #[cfg(unix)]
+        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("original");
         let link = dir.path().join("link.md");
         fs::write(&path, b"old").unwrap();
+        #[cfg(unix)]
         fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
-        symlink(&path, &link).unwrap();
+        crate::symlink::to_file(&path, &link).unwrap();
         let v = version(&link).unwrap();
         assert!(
             replace_with(&link, b"x", v.as_ref(), |_, _| Err(io::Error::other(
@@ -891,6 +894,7 @@ mod tests {
         replace(&link, b"new", v.as_ref()).unwrap();
         assert!(link.is_symlink());
         assert_eq!(fs::read(&path).unwrap(), b"new");
+        #[cfg(unix)]
         assert_eq!(
             fs::metadata(path).unwrap().permissions().mode() & 0o777,
             0o640
@@ -912,6 +916,7 @@ mod moving {
         assert_eq!(disk_stamp(&path).unwrap(), first);
         let new = dir.path().join("incoming.md");
         fs::write(&new, b"two").unwrap();
+        // Only the Unix stamp has an inode to tell files of one size and time apart.
         #[cfg(unix)]
         File::open(&new)
             .unwrap()
@@ -994,16 +999,13 @@ mod moving {
         let current = version(&from).unwrap();
         let nowhere = dir.path().join("missing").join("x.md");
         assert!(move_noclobber(&from, &nowhere, current.as_ref()).is_err());
-        #[cfg(unix)]
-        {
-            let link = dir.path().join("link.md");
-            std::os::unix::fs::symlink(&from, &link).unwrap();
-            let linked = version(&link).unwrap();
-            assert!(move_noclobber(&link, &to, linked.as_ref())
-                .unwrap_err()
-                .contains("link"));
-            assert!(link.is_symlink() && !to.exists());
-        }
+        let link = dir.path().join("link.md");
+        crate::symlink::to_file(&from, &link).unwrap();
+        let linked = version(&link).unwrap();
+        assert!(move_noclobber(&link, &to, linked.as_ref())
+            .unwrap_err()
+            .contains("link"));
+        assert!(link.is_symlink() && !to.exists());
     }
 }
 
@@ -1269,6 +1271,8 @@ mod conflicts {
             .find(|p| *p != path)
             .unwrap();
         assert_eq!(fs::read(&kept).unwrap(), b"racing");
+        // The warning has the resolved path. The temporary folder can be a short name on Windows.
+        let kept = kept.canonicalize().unwrap();
         assert!(result.warning.unwrap().contains(kept.to_str().unwrap()));
     }
 
@@ -1334,6 +1338,8 @@ mod conflicts {
                 .flatten()
                 .map(|e| e.path())
                 .find(|p| *p != path)
+                .unwrap()
+                .canonicalize()
                 .unwrap();
             assert!(result.warning.unwrap().contains(previous.to_str().unwrap()));
             assert_eq!(
@@ -1359,21 +1365,25 @@ mod conflicts {
         assert_eq!(dir.path().read_dir().unwrap().count(), 1);
     }
 
-    #[cfg(unix)]
     #[test]
     fn dangling_symlinks_and_hard_links_require_a_separate_destination() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("original");
         let alias = dir.path().join("alias.md");
-        std::os::unix::fs::symlink(&path, &alias).unwrap();
+        crate::symlink::to_file(&path, &alias).unwrap();
         assert!(replace(&alias, b"new", None).is_err());
         assert!(alias.is_symlink());
         assert!(!path.exists());
-        fs::write(&path, b"original").unwrap();
-        fs::hard_link(&path, dir.path().join("other")).unwrap();
-        let original = version(&alias).unwrap();
-        assert!(replace(&alias, b"new", original.as_ref()).is_err());
-        assert_eq!(fs::read(&path).unwrap(), b"original");
+        // Only the Unix code counts hard links. A save on Windows gives this name
+        // a new file and leaves the other names with the old text.
+        #[cfg(unix)]
+        {
+            fs::write(&path, b"original").unwrap();
+            fs::hard_link(&path, dir.path().join("other")).unwrap();
+            let original = version(&alias).unwrap();
+            assert!(replace(&alias, b"new", original.as_ref()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), b"original");
+        }
     }
 
     #[test]

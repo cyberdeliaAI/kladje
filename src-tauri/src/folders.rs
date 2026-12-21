@@ -368,6 +368,8 @@ mod tests {
         assert!(list.truncated);
     }
 
+    // The stand-ins are recognized by their inode, which std does not offer on
+    // Windows. The attributes that mark a placeholder there are tested in fileio.rs.
     #[cfg(unix)]
     #[test]
     fn cloud_placeholders_are_listed_but_not_searched_or_descended_into() {
@@ -448,19 +450,15 @@ mod tests {
         for invalid in ["..", ".", ".private", "/tmp", "dir/other"] {
             assert!(contents(&root, &[invalid.into()], "", || false).is_err());
         }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::symlink;
-            fs::write(tmp.path().join("secret.md"), "needle").unwrap();
-            symlink(tmp.path(), root.join("alias")).unwrap();
-            symlink(tmp.path().join("secret.md"), root.join("alias.md")).unwrap();
-            assert!(contents(&root, &["alias".into()], "", || false).is_err());
-            for query in ["", "needle"] {
-                assert!(contents(&root, &[], query, || false)
-                    .unwrap()
-                    .entries
-                    .is_empty());
-            }
+        fs::write(tmp.path().join("secret.md"), "needle").unwrap();
+        crate::symlink::to_folder(tmp.path(), root.join("alias")).unwrap();
+        crate::symlink::to_file(tmp.path().join("secret.md"), root.join("alias.md")).unwrap();
+        assert!(contents(&root, &["alias".into()], "", || false).is_err());
+        for query in ["", "needle"] {
+            assert!(contents(&root, &[], query, || false)
+                .unwrap()
+                .entries
+                .is_empty());
         }
     }
 }

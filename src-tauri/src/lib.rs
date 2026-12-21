@@ -15,6 +15,8 @@ pub mod quicklook;
 pub mod recovery;
 pub mod storage;
 pub mod style;
+#[cfg(test)]
+mod symlink;
 pub mod updates;
 pub mod versions;
 

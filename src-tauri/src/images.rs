@@ -633,24 +633,27 @@ mod tests {
         assert!(!tmp.path().join("assets").exists());
     }
 
-    #[cfg(unix)]
     #[test]
     fn clipboard_folder_symlinks_are_refused_and_existing_names_survive() {
-        use std::os::unix::fs::symlink;
+        use crate::symlink;
         let tmp = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         let doc = tmp.path().join("note.md");
         fs::write(&doc, "draft").unwrap();
         let assets = tmp.path().join("assets");
-        symlink(outside.path(), &assets).unwrap();
+        symlink::to_folder(outside.path(), &assets).unwrap();
         let encoded = STANDARD.encode(b"GIF89a fixture");
         assert!(paste(&doc, &encoded).is_err());
         assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+        // Windows removes a link to a folder as a folder.
+        #[cfg(unix)]
         fs::remove_file(&assets).unwrap();
+        #[cfg(windows)]
+        fs::remove_dir(&assets).unwrap();
         fs::create_dir(&assets).unwrap();
         let victim = outside.path().join("original");
         fs::write(&victim, "untouched").unwrap();
-        symlink(&victim, assets.join("screenshot-1.gif")).unwrap();
+        symlink::to_file(&victim, assets.join("screenshot-1.gif")).unwrap();
         assert_eq!(paste(&doc, &encoded).unwrap(), "assets/screenshot-2.gif");
         assert_eq!(fs::read_to_string(victim).unwrap(), "untouched");
     }
@@ -678,12 +681,11 @@ mod tests {
         }
         assert!(source_url("https://example.org/a", None, true, &mut budget).is_some());
     }
-    #[cfg(unix)]
     #[test]
     fn linked_directory_and_copy_collisions() {
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink(outside.path(), root.path().join("alias")).unwrap();
+        crate::symlink::to_folder(outside.path(), root.path().join("alias")).unwrap();
         let img = outside.path().join("file.png");
         fs::write(&img, b"\x89PNG\r\n\x1a\n").unwrap();
         let doc = root.path().join("note.md");
