@@ -78,6 +78,9 @@ jobs:
       - run: npm ci --no-audit
       - uses: ./.github/actions/check-msrv
       - run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets --locked
+      - name: Test the shipped page in WebKit
+        timeout-minutes: 10
+        run: npm run test:browser
       - run: scripts/test-exfat.sh
       - run: npm run build -- --ci --bundles app -- --locked
       # The license/OSV check selects the Cargo graph of the current host.

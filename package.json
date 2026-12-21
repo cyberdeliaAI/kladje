@@ -6,6 +6,7 @@
   "description": "Kladje - a light, fast Markdown editor (Rust + Tauri)",
   "scripts": {
     "test": "node --test",
+    "test:browser": "cargo build --locked --manifest-path src-tauri/Cargo.toml --example devserver && node --test tests/browser/editor.mjs",
     "dev": "tauri dev",
     "build": "tauri build",
     "build:brand": "node scripts/build-brand.mjs",
