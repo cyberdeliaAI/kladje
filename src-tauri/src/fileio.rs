@@ -476,14 +476,13 @@ mod tests {
         assert!(markdown_path(Path::new("photo.png")).is_err());
     }
 
-    #[cfg(unix)]
     #[test]
     fn markdown_alias_cannot_turn_an_unsupported_text_format_into_an_editable_file() {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("drawing.svg");
         let alias = dir.path().join("note.md");
         std::fs::write(&source, "<svg/>").unwrap();
-        std::os::unix::fs::symlink(&source, &alias).unwrap();
+        crate::symlink::to_file(&source, &alias).unwrap();
         assert!(open_document(&alias).is_err());
         let existing = storage::version(&alias).unwrap();
         assert!(write_document(

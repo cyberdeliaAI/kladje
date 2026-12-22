@@ -98,15 +98,20 @@ jobs:
       - uses: ./.github/actions/check-msrv
 
   windows:
-    name: Compile on windows-latest
+    name: Compile and test on windows-latest
     needs: frontend
     if: needs.frontend.outputs.full == 'true'
     runs-on: windows-latest
+    env:
+      # As on macOS. This is also part of the cache key, so the first run on main
+      # stores a new cache that includes the test build.
+      RUSTUP_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - uses: ./.github/actions/check-msrv
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets --locked
 
   verify:
     name: Verify

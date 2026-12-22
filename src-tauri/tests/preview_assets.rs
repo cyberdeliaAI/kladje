@@ -32,11 +32,11 @@ fn preview_reuses_only_currently_authorized_image_bytes_and_export_is_standalone
         1
     );
     fs::remove_file(&img).unwrap();
+    let outside = tempfile::NamedTempFile::new().unwrap();
     #[cfg(unix)]
-    {
-        let outside = tempfile::NamedTempFile::new().unwrap();
-        std::os::unix::fs::symlink(outside.path(), &img).unwrap();
-    }
+    std::os::unix::fs::symlink(outside.path(), &img).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(outside.path(), &img).unwrap();
     let denied = r
         .preview_update(md, Some(&source), false, vec![key.clone()], false)
         .unwrap();
