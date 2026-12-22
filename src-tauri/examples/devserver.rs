@@ -484,10 +484,11 @@ mod tests {
         for path in ["", "../outside.txt", "/elsewhere.txt", "nested/file.md"] {
             assert!(fixture_path(root.path(), path).is_err());
         }
+        let linked = root.path().join("linked.md");
         #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(&local, root.path().join("linked.md")).unwrap();
-            assert!(fixture_path(root.path(), "linked.md").is_err());
-        }
+        std::os::unix::fs::symlink(&local, &linked).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_file(&local, &linked).unwrap();
+        assert!(fixture_path(root.path(), "linked.md").is_err());
     }
 }

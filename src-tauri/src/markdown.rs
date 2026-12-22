@@ -1047,12 +1047,9 @@ mod tests {
         assert!(check_document(md, None)
             .unwrap()
             .contains("checked: 0. Unchecked: 3."));
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(root.path(), root.path().join("alias")).unwrap();
-            let report = check_document("[alias](alias/good%20file.md)", Some(&source)).unwrap();
-            assert!(report.contains("Unchecked: 1."));
-        }
+        crate::symlink::to_folder(root.path(), root.path().join("alias")).unwrap();
+        let report = check_document("[alias](alias/good%20file.md)", Some(&source)).unwrap();
+        assert!(report.contains("Unchecked: 1."));
         assert!(check_document(&"[x](#section) ".repeat(300), None)
             .unwrap()
             .contains("rest of the document"));
