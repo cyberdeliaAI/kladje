@@ -443,14 +443,19 @@ fn replace_using(
             if meta.permissions().readonly() {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
+            // Replacement gives this name a new file. Other names would keep the old text.
+            #[cfg(unix)]
+            let linked = std::os::unix::fs::MetadataExt::nlink(&meta) != 1;
+            #[cfg(windows)]
+            let linked = link_count(&file)? > 1;
+            if linked {
+                return Err(io::Error::other(
+                    "This file has multiple hard links. Use Save As to create a copy.",
+                ));
+            }
             #[cfg(unix)]
             {
                 use std::os::unix::fs::MetadataExt;
-                if meta.nlink() != 1 {
-                    return Err(io::Error::other(
-                        "This file has multiple hard links. Use Save As to create a copy.",
-                    ));
-                }
                 file.try_lock().map_err(io::Error::from)?;
                 let new_meta = staged.as_file().metadata()?;
                 if (meta.uid(), meta.gid()) != (new_meta.uid(), new_meta.gid()) {
@@ -632,6 +637,21 @@ fn exchange(staged: tempfile::TempPath, target: &Path) -> Swapped {
         return Err((io::Error::last_os_error(), staged));
     }
     Ok(staged)
+}
+
+// The standard library reads this count too, but does not offer it in stable Rust.
+#[cfg(windows)]
+fn link_count(file: &File) -> io::Result<u32> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // The handle is live and the structure is writable for this call.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle().cast(), &mut info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(info.nNumberOfLinks)
 }
 
 #[cfg(windows)]
@@ -1374,16 +1394,17 @@ mod conflicts {
         assert!(replace(&alias, b"new", None).is_err());
         assert!(alias.is_symlink());
         assert!(!path.exists());
-        // Only the Unix code counts hard links. A save on Windows gives this name
-        // a new file and leaves the other names with the old text.
-        #[cfg(unix)]
-        {
-            fs::write(&path, b"original").unwrap();
-            fs::hard_link(&path, dir.path().join("other")).unwrap();
-            let original = version(&alias).unwrap();
-            assert!(replace(&alias, b"new", original.as_ref()).is_err());
-            assert_eq!(fs::read(&path).unwrap(), b"original");
-        }
+        let other = dir.path().join("other");
+        fs::write(&path, b"original").unwrap();
+        fs::hard_link(&path, &other).unwrap();
+        let original = version(&alias).unwrap();
+        let error = replace(&alias, b"new", original.as_ref()).err().unwrap();
+        assert!(error.contains("multiple hard links"), "{error}");
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        // Once the other name is gone, the same save goes through.
+        fs::remove_file(&other).unwrap();
+        replace(&alias, b"new", original.as_ref()).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
     }
 
     #[test]
