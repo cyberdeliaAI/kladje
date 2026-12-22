@@ -54,27 +54,35 @@ impl Store {
         Ok(())
     }
 
+    /// The values on disk, or None when there is no file yet. A damaged file is
+    /// an error, so that it is never replaced.
+    fn stored(&self) -> Result<Option<Values>, String> {
+        let file = match std::fs::File::open(&self.path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+        };
+        if file.metadata().map_err(|e| e.to_string())?.len() > 64 * 1024 {
+            return Err("The preferences file is too large.".into());
+        }
+        let mut map: Values = serde_json::from_reader(file).map_err(|_| {
+            "Could not read preferences.json. Check its JSON before restarting Kladje."
+        })?;
+        map.retain(|k, v| allowed(k, v));
+        Ok(Some(map))
+    }
+
     pub fn read(&mut self, mut seed: Values) -> Result<Snapshot, String> {
         if let Some(snapshot) = &self.loaded {
             return Ok(snapshot.clone());
         }
-        let values = match std::fs::File::open(&self.path) {
-            Ok(file) => {
-                if file.metadata().map_err(|e| e.to_string())?.len() > 64 * 1024 {
-                    return Err("The preferences file is too large.".into());
-                }
-                let mut map: Values = serde_json::from_reader(file).map_err(|_| {
-                    "Could not read preferences.json. Check its JSON before restarting Kladje."
-                })?;
-                map.retain(|k, v| allowed(k, v));
-                map
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+        let values = match self.stored()? {
+            Some(values) => values,
+            None => {
                 seed.retain(|k, v| allowed(k, v));
                 self.persist(&seed)?;
                 seed
             }
-            Err(e) => return Err(e.to_string()),
         };
         let snapshot = Snapshot {
             revision: 0,
@@ -93,13 +101,20 @@ impl Store {
         if !allowed(&key, &value) {
             return Err("Invalid preference value.".into());
         }
-        let mut next = self.read(Values::new())?;
-        if next.values.get(&key) == Some(&value) {
-            return Ok(next);
+        let known = self.read(Values::new())?;
+        // Another running copy of Kladje may have saved other settings since.
+        let mut values = self.stored()?.unwrap_or_else(|| known.values.clone());
+        if values.get(&key) != Some(&value) {
+            values.insert(key, value);
+            self.persist(&values)?;
         }
-        next.values.insert(key, value);
-        self.persist(&next.values)?;
-        next.revision += 1;
+        if values == known.values {
+            return Ok(known);
+        }
+        let next = Snapshot {
+            revision: known.revision + 1,
+            values,
+        };
         self.loaded = Some(next.clone());
         Ok(next)
     }
@@ -130,6 +145,23 @@ mod tests {
         assert_eq!(restarted.read(Values::new()).unwrap().values, last.values);
         std::fs::write(&path, b"{bad").unwrap();
         assert!(Store::new(path.clone()).read(Values::new()).is_err());
+        assert_eq!(std::fs::read(path).unwrap(), b"{bad");
+    }
+
+    #[test]
+    fn two_running_copies_keep_each_others_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preferences.json");
+        let (mut one, mut two) = (Store::new(path.clone()), Store::new(path.clone()));
+        one.read(Values::new()).unwrap();
+        two.read(Values::new()).unwrap();
+        one.set("autosave".into(), json!(true)).unwrap();
+        let both = two.set("theme".into(), json!("dark")).unwrap();
+        assert_eq!(both.values["autosave"], true);
+        assert_eq!(both.values["theme"], "dark");
+        // A file that cannot be read is never replaced behind the user's back.
+        std::fs::write(&path, b"{bad").unwrap();
+        assert!(two.set("theme".into(), json!("light")).is_err());
         assert_eq!(std::fs::read(path).unwrap(), b"{bad");
     }
 }

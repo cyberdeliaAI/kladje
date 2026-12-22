@@ -121,7 +121,7 @@ Hidden until opened.
 
 ## Returning to your writing
 
-**File → New** (⌘N on macOS, Ctrl+N elsewhere) opens an editable draft, even if you were reading in Preview Only. Start typing, then press ⌘S or Ctrl+S to choose a name and a folder. **File → Open** opens a file in its own window. Opening a file that is already open brings its window forward. On macOS, **File → New Tab** (⌘T) opens a document in the current native tab group. **Window → Move Tab to New Window** detaches it.
+**File → New** (⌘N on macOS, Ctrl+N elsewhere) opens an editable draft, even if you were reading in Preview Only. Start typing, then press ⌘S or Ctrl+S to choose a name and a folder. **File → Open** opens a file in its own window. An untouched blank draft makes way for the file instead. Opening a file that is already open brings its window forward. On macOS, **File → New Tab** (⌘T) opens a document in the current native tab group. **Window → Move Tab to New Window** detaches it.
 
 **Close Window** (⌘W on macOS) asks about changes in that window. **Quit** asks about each unsaved document. Cancel keeps all windows and their edits available. A Save you already approved stays on disk. After an unexpected exit, choose **Restore** for each draft you want to reopen.
 
@@ -188,7 +188,7 @@ Use Tab and Shift-Tab to select adjacent GFM table cells. **Format → Table** a
 
 Click a standard list checkbox in the preview or focus it and press Space to change its Markdown marker. Undo restores it. Checkboxes stay read-only in exports, tables and documents containing raw HTML. The status bar shows the encoding and line endings of the current document. Optional reading time uses 200 words per minute.
 
-Choose **View → Document Outline**, or the outline button at the bottom right, to keep headings beside your document. They are indented by level, and the section that holds the cursor is marked. Click a heading to go there, or filter and press Enter. The arrow next to a heading folds its subheadings away; with the keyboard, Left and Right do the same. The close button or Escape returns the space to the document. Windows 800 pixels wide or smaller show Files and Outline in a compact dialog. Tab in the final table cell adds a blank row.
+Choose **View → Document Outline**, or the sidebar button at the bottom right, to keep headings beside your document. The button reopens the page you used last, Files or Outline. They are indented by level, and the section that holds the cursor is marked. Click a heading to go there, or filter and press Enter. The arrow next to a heading folds its subheadings away; with the keyboard, Left and Right do the same. The close button or Escape returns the space to the document. Windows 800 pixels wide or smaller show Files and Outline in a compact dialog. Tab in the final table cell adds a blank row.
 
 Choose **View → Focus Mode** (⌥⌘P on macOS, Ctrl+Alt+P elsewhere) to emphasize the current paragraph. **Settings → Editor** also lets you keep the caret centered while you type. Both options start off. You can still scroll through the document and use Find.
 

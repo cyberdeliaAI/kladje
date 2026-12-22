@@ -60,6 +60,18 @@ impl Document {
     pub fn source_path(&self) -> Option<&Path> {
         self.source.as_deref()
     }
+
+    /// Prepares a window whose page is loaded a second time, for example after
+    /// its web process crashed. The text of the old page is gone, so its drafts
+    /// have to be offered again. Returns the document the window held.
+    pub fn restart(&mut self) -> Option<PathBuf> {
+        if !std::mem::take(&mut self.ready) {
+            return None;
+        }
+        self.recovery.release();
+        self.folders = Default::default();
+        self.source.clone()
+    }
 }
 
 pub struct Documents {
@@ -344,6 +356,35 @@ mod tests {
             panic!("expected a new window")
         };
         label
+    }
+    #[test]
+    fn a_page_loaded_again_gets_its_document_and_draft_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("note.md");
+        fs::write(&path, "one").unwrap();
+        let mut docs = Documents::new(tmp.path().join("recovery"));
+        let Route::Create(label) = docs.reserve(opened(&path)).unwrap() else {
+            panic!()
+        };
+        let doc = docs.get(&label).unwrap();
+        assert_eq!(doc.restart(), None, "the first load is not a restart");
+        doc.ready = true;
+        let draft = serde_json::json!({
+            "id": "cafebabecafebabecafebabecafebabe", "revision": 1, "name": "note.md",
+            "path": path, "version": null, "format": {"encoding": "utf8", "eol": "lf"},
+            "content": "one, edited", "time": 1,
+        });
+        doc.recovery
+            .write(serde_json::from_value(draft).unwrap())
+            .unwrap();
+        assert!(doc.recovery.list().unwrap().is_empty());
+        assert_eq!(doc.restart(), Some(path));
+        assert!(!doc.ready);
+        assert_eq!(doc.recovery.list().unwrap().len(), 1);
+        assert!(doc
+            .recovery
+            .claim("cafebabecafebabecafebabecafebabe")
+            .is_ok());
     }
     #[test]
     fn duplicate_open_before_ready_focuses_reserved_owner_and_keeps_fragment() {

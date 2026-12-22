@@ -381,8 +381,23 @@ impl Paragraph {
 }
 
 fn escape_markdown(text: &str, out: &mut String) {
-    for c in text.chars() {
-        if matches!(c, '\\' | '*' | '_' | '`' | '[' | ']' | '<' | '|') {
+    for (i, c) in text.char_indices() {
+        let next = &text[i + c.len_utf8()..];
+        let special = match c {
+            '\\' | '*' | '_' | '`' | '[' | ']' | '<' | '|' | '$' | '~' | '^' => true,
+            // One equals sign is ordinary text; two mark a highlight.
+            '=' => next.starts_with('=') || text[..i].ends_with('='),
+            // Only a complete entity such as `&copy;` would change.
+            '&' => {
+                let name = next
+                    .bytes()
+                    .take_while(|b| b.is_ascii_alphanumeric() || *b == b'#')
+                    .count();
+                name > 0 && next[name..].starts_with(';')
+            }
+            _ => false,
+        };
+        if special {
             out.push('\\');
         }
         out.push(c);
@@ -752,6 +767,18 @@ mod tests {
 <w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum>
 <w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum>
 <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#;
+
+    #[test]
+    fn plain_text_from_word_never_becomes_other_formatting() {
+        let text = "2^3 and 2^4, $5/month or 6$, x~1 and y~2, a==b and c==d, &copy; R&D, k = v";
+        let mut markdown = String::new();
+        escape_markdown(text, &mut markdown);
+        assert!(markdown.ends_with("R&D, k = v"), "{markdown}");
+        let html =
+            crate::markdown::Renderer::new().render(&markdown, crate::markdown::Target::Export);
+        let shown = text.replace('&', "&amp;");
+        assert!(html.contains(&shown), "{shown} in {html}");
+    }
 
     #[test]
     fn docx_import() {

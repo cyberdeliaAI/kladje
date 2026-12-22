@@ -48,13 +48,27 @@ fn watch_path(
     path: &Path,
     changed: impl Fn() + Send + 'static,
 ) -> Result<RecommendedWatcher, String> {
+    let name = path.file_name().ok_or("File has no name.")?;
     let parent = path.parent().ok_or("File has no parent directory.")?;
-    let target = path.to_owned();
+    // Events carry the resolved path. Follow the entry as it was opened and,
+    // when it is a link, also the file behind it.
+    let mut targets = vec![parent.canonicalize().map_err(|e| e.to_string())?.join(name)];
+    if let Ok(real) = kladje::storage::target(path) {
+        if real != targets[0] {
+            targets.push(real);
+        }
+    }
+    let mut folders: Vec<_> = targets
+        .iter()
+        .filter_map(|target| target.parent().map(Path::to_owned))
+        .collect();
+    folders.dedup();
     let mut watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
         let relevant = match result {
             Ok(event) => {
                 !matches!(event.kind, EventKind::Access(_))
-                    && (event.need_rescan() || event.paths.iter().any(|entry| entry == &target))
+                    && (event.need_rescan()
+                        || event.paths.iter().any(|entry| targets.contains(entry)))
             }
             Err(_) => true,
         };
@@ -63,9 +77,11 @@ fn watch_path(
         }
     })
     .map_err(|e| e.to_string())?;
-    watcher
-        .watch(parent, RecursiveMode::NonRecursive)
-        .map_err(|e| e.to_string())?;
+    for folder in folders {
+        watcher
+            .watch(&folder, RecursiveMode::NonRecursive)
+            .map_err(|e| e.to_string())?;
+    }
     Ok(watcher)
 }
 
@@ -96,5 +112,36 @@ mod tests {
         receive
             .recv_timeout(Duration::from_secs(8))
             .expect("change after replacement");
+    }
+
+    /// The system reports canonical paths, so a document opened through a link
+    /// must be matched by where it really is.
+    #[cfg(unix)]
+    #[test]
+    fn observes_changes_to_a_document_opened_through_a_link() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().canonicalize().unwrap().join("real");
+        fs::create_dir(&real).unwrap();
+        let note = real.join("note.md");
+        let elsewhere = tempfile::tempdir().unwrap();
+        let folder = elsewhere.path().join("folder");
+        let file = elsewhere.path().join("linked.md");
+        symlink(&real, &folder).unwrap();
+        symlink(&note, &file).unwrap();
+        for opened in [folder.join("note.md"), file] {
+            fs::write(&note, "first").unwrap();
+            let (send, receive) = mpsc::channel();
+            let _watcher = watch_path(&opened, move || {
+                let _ = send.send(());
+            })
+            .unwrap();
+            // Events of the write above may still arrive. Wait them out.
+            while receive.recv_timeout(Duration::from_secs(1)).is_ok() {}
+            fs::write(&note, "second").unwrap();
+            receive
+                .recv_timeout(Duration::from_secs(8))
+                .unwrap_or_else(|_| panic!("no event for {}", opened.display()));
+        }
     }
 }

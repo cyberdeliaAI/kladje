@@ -108,7 +108,20 @@ fn main() {
     let port = std::env::args().nth(1).unwrap_or_else(|| "4777".into());
     let listener = TcpListener::bind(format!("127.0.0.1:{port}")).expect("port in use");
     println!("Kladje dev server on http://127.0.0.1:{port}");
-    for stream in listener.incoming().flatten() {
+    // WebKit also opens connections that it may never use. Each waits for its first
+    // byte in a thread of its own, so that it cannot hold up the other requests.
+    let (ready, requests) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let ready = ready.clone();
+            std::thread::spawn(move || {
+                if stream.peek(&mut [0]).is_ok_and(|length| length > 0) {
+                    let _ = ready.send(stream);
+                }
+            });
+        }
+    });
+    for stream in requests {
         if let Err(e) = handle(
             stream,
             &ui,
