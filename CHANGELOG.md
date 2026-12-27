@@ -4,6 +4,23 @@
 
 Each release page contains the full changelog and its installation files.
 
+## 0.8.1
+
+Kladje now protects unsaved edits from accidental reloads. If the editor restarts, each window reopens its own document and offers to recover its draft right away.
+
+### Other fixes
+
+- Focus Mode and centered typing stay active when you switch documents. The sidebar remembers whether you last used Files or Outline.
+- Word imports preserve prices, tildes and text such as `&copy;`. Bold text, links, numbered lists and code blocks handle more edge cases.
+- A damaged list of recent documents no longer gets in the way of opening files. Running two copies of Kladje no longer causes one to overwrite the other’s settings or recent files.
+- Kladje detects changes to files opened through symbolic links sooner. Replacing a file with identical content no longer triggers a conflict warning.
+- Windows now blocks saves to files with multiple hard links, just as on Mac.
+- Updated the HTML sanitizer, ammonia, to 4.2.7.
+
+### License change
+
+0.8.1 is the first release under the [Kladje Freeware License](https://github.com/cyberdeliaAI/kladje/blob/v0.8.1/LICENSE). It permits personal, educational and commercial use. The MIT license still covers 0.8.0 and all previously published MIT code.
+
 ## December 27, 2026 · Licensing change
 
 Development has moved to a private repository. Kladje remains free. Versions after 0.8.0 are closed source. [Earlier MIT rights](README.md#license), the update feed and the issue tracker remain in place. No reinstall is needed.
