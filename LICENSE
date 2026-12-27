@@ -1,21 +1,36 @@
-MIT License
-
+Kladje Freeware License
 Copyright (c) 2026 Cyberdelia
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Scope
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+These terms cover Cyberdelia's new proprietary work in Kladje releases
+after version 0.8.0. Kladje is free to use and its development is private.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Use
+
+You may download, install, run and update the official application at no
+cost, for personal, educational and commercial use. You may make backup
+copies and deploy unmodified copies within your organization. You retain
+all rights to your own documents and exported work.
+
+Please share the official download link at https://kladje.app/ with others.
+Except for the permissions above, you need Cyberdelia's permission to
+redistribute, sell, modify or sublicense the proprietary software or use
+the Kladje name or artwork to imply endorsement. No rights to proprietary
+source code are granted. Rights under applicable law remain unaffected.
+
+Earlier versions and other authors
+
+All code and documentation previously published under MIT, including
+versions through 0.8.0 and subsequent public MIT commits, retain their
+original permissions. The original notice is included in Kladje-MIT.txt
+in the licenses folder. This also applies to MIT portions in newer builds.
+Contributions and third-party components keep their own copyright and
+license terms. The accompanying third-party notices apply to those parts.
+These terms do not limit any of those permissions.
+
+Warranty
+
+To the extent permitted by law, the software is supplied as is, without
+warranty. Cyberdelia is not liable for loss or damage arising from its use
+except where liability cannot legally be excluded.

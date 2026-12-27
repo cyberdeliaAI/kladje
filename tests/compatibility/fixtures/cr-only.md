@@ -1,1 +1,0 @@
-# Classic Mac CR line endingsFirst line.Second line with é, ü and 東京.- item one- item two

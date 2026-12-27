@@ -1,40 +1,44 @@
 <h1><img src="docs/kladje-wordmark-panel.svg" alt="Kladje" width="240"></h1>
 
-Kladje is a lightweight Markdown editor for macOS, with a Windows preview. Open a note, start writing, and see the finished page beside your text. Switch between Files and Outline to search a folder of notes or jump between sections of a long draft. Your documents stay in the folders you choose, as ordinary Markdown files you can open in any editor.
+**[Download Kladje](https://github.com/cyberdeliaAI/kladje/releases/latest)** · [What’s new](CHANGELOG.md) · [Help](https://kladje.app/help/) · [Report a problem or suggest a feature](https://github.com/cyberdeliaAI/kladje/issues)
+
+Kladje is a free Markdown editor for Mac and Windows. Write on the left and see the finished page on the right. Browse a folder of notes or jump to a heading in a long draft. Your documents stay in the folders you choose as ordinary Markdown files.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/outline-dark.png">
-  <img src="docs/screenshots/writing-light.png" alt="A tide journal open in Kladje. The outline lists its sections, the editor shows the Markdown, and the preview shows the field notes with a tip and a checklist." width="100%">
+  <img src="docs/screenshots/writing-light.png" alt="A tide journal in Kladje with the outline, Markdown text and finished page side by side." width="100%">
 </picture>
 
-## Writing in Kladje
+## Download and install
 
-Drag a photo into a field note, tick an item off a checklist, or open yesterday’s notes in a second window while you write. Switch to the editor-only view when you want more room to write. When you’re ready to share it, export HTML or save a PDF through the Mac print dialog.
+Choose a file under **Assets** on the [latest release](https://github.com/cyberdeliaAI/kladje/releases/latest). GitHub’s automatic source archives for new versions contain this public documentation.
 
-## Your files
+| Computer | Download | How to install |
+| --- | --- | --- |
+| Mac with Apple silicon or Intel | `Kladje_…_universal.dmg` | Open the signed and notarized disk image and drag Kladje to Applications. |
+| Windows x64 | `Kladje_…_windows-x64-preview-setup.exe` | Run the installer for your user account. |
+| Windows x64 without installation | `Kladje_…_windows-x64-preview.zip` | Extract all files and open `Kladje.exe`. Requires Microsoft Edge WebView2. |
 
-Kladje works offline. Save with **⌘S** or turn on automatic saving. If another app changes a file while you have edits of your own, automatic saving pauses so you can compare the two versions. After an unexpected quit, Kladje can offer to restore a recent draft. In Finder, Quick Look shows a Markdown file the way Kladje renders it (macOS 13 or later).
+Windows previews are unsigned. Windows may show a SmartScreen warning. Check the [installation guide](https://kladje.app/help/install/) for requirements and the release’s `SHA256SUMS.txt` for checksums.
 
-## Updates
-
-Once a day, Kladje asks GitHub whether a newer version exists. The request says nothing about your documents or settings. Turn the check off in **Settings → Updates**, or choose **Check for Updates…** in the Kladje menu (the Help menu on Windows) to check yourself. For the installed app, Kladje downloads the update and checks it against the checksum GitHub published. On macOS it also confirms Kladje’s Developer ID signature and Apple’s notarization. **Install and Restart** first asks about unsaved changes in every window.
-
-The Windows ZIP edition shows **Download from GitHub** when an update is available. Close Kladje, extract the new ZIP and start `Kladje.exe` from the new folder.
-
-## Availability
-
-The preview targets Apple silicon and Intel Macs, and Windows PCs with an x64 processor. On Windows, choose the installer or extract the ZIP and open `Kladje.exe`. The ZIP requires Microsoft Edge WebView2. See [Releases](https://github.com/cyberdeliaAI/kladje/releases) for downloads.
-
-On a Mac with [Homebrew](https://brew.sh/), install Kladje with:
+On a Mac with [Homebrew](https://brew.sh/), you can also run
 
 ```sh
 brew install --cask cyberdeliaAI/apps/kladje
 ```
 
-Kladje then keeps itself up to date through **Check for Updates…**, so `brew upgrade` leaves it alone.
+## Updates
 
-Explore the [start screen](docs/screenshots/start.png) and [settings](docs/screenshots/settings.png), or read the [Markdown Guide](ui/guide.md) for tips and shortcuts.
+**Keep your existing installation.** Kladje checks this same public release feed once a day by default. Choose **Check for Updates…** in the Kladje menu on Mac or Help on Windows. Kladje checks the download against GitHub’s SHA-256 digest. On Mac, Kladje also checks its Developer ID and Apple notarization before replacing the app. Homebrew installations use this same updater.
 
-Try the [Markdown compatibility test](tests/compatibility/) to see how tables, images and diagrams appear in the preview and in exports.
+The Windows ZIP edition still updates manually. Close Kladje and extract the new ZIP. Your notes stay where you saved them.
 
-Kladje’s source code is available under the [MIT License](LICENSE). The Kladje name, icon and wordmark are reserved for Kladje.
+## Using Kladje
+
+Open the [Markdown guide](docs/markdown-guide.md), explore the [start screen](docs/screenshots/start.png) and [settings](docs/screenshots/settings.png), or visit [kladje.app](https://kladje.app/). For help with a problem, include your Kladje version, operating system and steps to reproduce it in an [issue](https://github.com/cyberdeliaAI/kladje/issues). Leave private documents and personal information out of public reports.
+
+## License
+
+Kladje stays free, including for work. **Versions after 0.8.0 are closed source** under the [Kladje Freeware License](LICENSE). Development now takes place privately. Downloads, release notes, guides and feedback remain here.
+
+[Version 0.8.0](https://github.com/cyberdeliaAI/kladje/tree/v0.8.0), earlier MIT releases and [the last public development snapshot](https://github.com/cyberdeliaAI/kladje/tree/ed6a5fc3d0f668955d42254376b6de72bc6bc5b9) retain the [original MIT license](licenses/Kladje-MIT.txt). Existing contributions and third-party components keep their own terms. See the licenses included with your download.
