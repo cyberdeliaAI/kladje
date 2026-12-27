@@ -1,13 +1,31 @@
-<h1><img src="docs/kladje-wordmark-panel.svg" alt="Kladje" width="240"></h1>
+<p align="center">
+  <a href="https://kladje.app/"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/header-dark.png">
+    <img src="docs/header-light.png" width="100%" alt="Kladje. A calm Markdown editor. Write in plain text and see the finished page beside it. Free for Mac and Windows preview.">
+  </picture></a>
+</p>
 
-**[Download Kladje](https://github.com/cyberdeliaAI/kladje/releases/latest)** · [What’s new](CHANGELOG.md) · [Help](https://kladje.app/help/) · [Report a problem or suggest a feature](https://github.com/cyberdeliaAI/kladje/issues)
-
-Kladje is a free Markdown editor for Mac and Windows. Write on the left and see the finished page on the right. Browse a folder of notes or jump to a heading in a long draft. Your documents stay in the folders you choose as ordinary Markdown files.
+<p align="center">
+  <b><a href="https://github.com/cyberdeliaAI/kladje/releases/latest">Download Kladje</a></b> &nbsp;·&nbsp;
+  <a href="https://kladje.app/">kladje.app</a> &nbsp;·&nbsp;
+  <a href="https://kladje.app/help/">Help</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">What’s new</a> &nbsp;·&nbsp;
+  <a href="https://github.com/cyberdeliaAI/kladje/issues">Feedback</a> &nbsp;·&nbsp;
+  <a href="#license">License</a>
+</p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/outline-dark.png">
-  <img src="docs/screenshots/writing-light.png" alt="A tide journal in Kladje with the outline, Markdown text and finished page side by side." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/journal-dark.webp">
+  <img src="docs/screenshots/journal-light.webp" alt="A tide journal in Kladje with the outline, Markdown text and finished page side by side." width="100%">
 </picture>
+
+*From left to right — the outline, your Markdown and the finished page.*
+
+## A note by the water
+
+Type `## At the footbridge` and the heading appears in the outline and on the page. Tick an item in the preview and Kladje checks it off in the Markdown too.
+
+Where did you see the redshank? **Find in Folder** searches the notes you saved. Choose a match to jump to the line. Your notes stay in the folders you choose as ordinary Markdown files.
 
 ## Download and install
 
@@ -29,9 +47,9 @@ brew install --cask cyberdeliaAI/apps/kladje
 
 ## Updates
 
-**Keep your existing installation.** Kladje checks this same public release feed once a day by default. Choose **Check for Updates…** in the Kladje menu on Mac or Help on Windows. Kladje checks the download against GitHub’s SHA-256 digest. On Mac, Kladje also checks its Developer ID and Apple notarization before replacing the app. Homebrew installations use this same updater.
+**Keep your existing installation.** Since 0.2.0, Kladje checks this public release feed once a day by default. Choose **Check for Updates…** in the Kladje menu on Mac or Help on Windows. Kladje checks the download against GitHub’s SHA-256 digest. On Mac, Kladje also checks its Developer ID and Apple notarization before replacing the app. Homebrew installations use this same updater.
 
-The Windows ZIP edition still updates manually. Close Kladje and extract the new ZIP. Your notes stay where you saved them.
+The first preview (0.1.0) predates the updater and needs a manual download. The Windows ZIP edition also updates manually. Close Kladje and extract the new ZIP. Your notes stay where you saved them.
 
 ## Using Kladje
 
