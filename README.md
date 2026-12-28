@@ -1,7 +1,7 @@
 <p align="center">
   <a href="https://kladje.app/"><picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/header-dark.png">
-    <img src="docs/header-light.png" width="100%" alt="Kladje. A calm Markdown editor. Write in plain text and see the finished page beside it. Free for Mac and Windows preview.">
+    <img src="docs/header-light.png" width="100%" alt="Kladje. A calm Markdown editor. Write in plain text and see the finished page beside it. Free for Mac and Windows.">
   </picture></a>
 </p>
 
@@ -34,10 +34,10 @@ Choose a file under **Assets** on the [latest release](https://github.com/cyberd
 | Computer | Download | How to install |
 | --- | --- | --- |
 | Mac with Apple silicon or Intel | `Kladje_…_universal.dmg` | Open the signed and notarized disk image and drag Kladje to Applications. |
-| Windows x64 | `Kladje_…_windows-x64-preview-setup.exe` | Run the installer for your user account. |
-| Windows x64 without installation | `Kladje_…_windows-x64-preview.zip` | Extract all files and open `Kladje.exe`. Requires Microsoft Edge WebView2. |
+| Windows x64 | `Kladje_…_windows-x64-setup.exe` | Run the installer for your user account. |
+| Windows x64 without installation | `Kladje_…_windows-x64.zip` | Extract all files and open `Kladje.exe`. Requires Microsoft Edge WebView2. |
 
-Windows previews are unsigned. Windows may show a SmartScreen warning. Check the [installation guide](https://kladje.app/help/install/) for requirements and the release’s `SHA256SUMS.txt` for checksums.
+The Windows downloads are unsigned. Windows may show a SmartScreen warning. Check the [installation guide](https://kladje.app/help/install/) for requirements and the release’s `SHA256SUMS.txt` for checksums.
 
 On a Mac with [Homebrew](https://brew.sh/), you can also run
 
@@ -52,6 +52,8 @@ brew install --cask cyberdeliaAI/apps/kladje
 The first preview (0.1.0) predates the updater and needs a manual download. The Windows ZIP edition also updates manually. Close Kladje and extract the new ZIP. Your notes stay where you saved them.
 
 ## Using Kladje
+
+Choose **View → Document Outline** to keep headings on the left, even in a narrow window. Use the pin beside the close button to switch between the sidebar and a floating panel. Kladje remembers the choice for Files and Outline.
 
 Open the [Markdown guide](docs/markdown-guide.md), explore the [start screen](docs/screenshots/start.png) and [settings](docs/screenshots/settings.png), or visit [kladje.app](https://kladje.app/). For help with a problem, include your Kladje version, operating system and steps to reproduce it in an [issue](https://github.com/cyberdeliaAI/kladje/issues). Leave private documents and personal information out of public reports.
 

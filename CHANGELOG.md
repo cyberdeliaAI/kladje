@@ -4,6 +4,12 @@
 
 Each release page contains the full changelog and its installation files.
 
+## 0.8.2
+
+**Keep your outline beside your writing.** Files and Outline now stay on the left even when you make the window narrower. Click the pin beside the close button to switch to a floating panel. Click it again to dock the panel on the left. Kladje remembers your choice for both tabs.
+
+**Kladje for Windows is out of preview.** The installer and ZIP now have shorter filenames. If you installed Kladje with the Windows installer, you can update as usual from **Help → Check for Updates**. If you use the ZIP, close Kladje and extract the new archive.
+
 ## 0.8.1
 
 Kladje now protects unsaved edits from accidental reloads. If the editor restarts, each window reopens its own document and offers to recover its draft right away.
