@@ -10,7 +10,7 @@
   <a href="https://kladje.app/">kladje.app</a> &nbsp;·&nbsp;
   <a href="https://kladje.app/help/">Help</a> &nbsp;·&nbsp;
   <a href="CHANGELOG.md">What’s new</a> &nbsp;·&nbsp;
-  <a href="https://github.com/cyberdeliaAI/kladje/issues">Feedback</a> &nbsp;·&nbsp;
+  <a href="https://github.com/cyberdeliaAI/kladje/discussions">Discussions</a> &nbsp;·&nbsp;
   <a href="#license">License</a>
 </p>
 
@@ -55,7 +55,15 @@ The first preview (0.1.0) predates the updater and needs a manual download. The 
 
 Choose **View → Document Outline** to keep headings on the left, even in a narrow window. Use the pin beside the close button to switch between the sidebar and a floating panel. Kladje remembers the choice for Files and Outline.
 
-Open the [Markdown guide](docs/markdown-guide.md), explore the [start screen](docs/screenshots/start.png) and [settings](docs/screenshots/settings.png), or visit [kladje.app](https://kladje.app/). For help with a problem, include your Kladje version, operating system and steps to reproduce it in an [issue](https://github.com/cyberdeliaAI/kladje/issues). Leave private documents and personal information out of public reports.
+Open the [Markdown guide](docs/markdown-guide.md), explore the [start screen](docs/screenshots/start.png) and [settings](docs/screenshots/settings.png), or visit [kladje.app](https://kladje.app/).
+
+## Community
+
+[Discussions](https://github.com/cyberdeliaAI/kladje/discussions) · [Report a bug](https://github.com/cyberdeliaAI/kladje/issues) · [Sponsor](https://github.com/sponsors/cyberdeliaAI)
+
+[What are you writing in Kladje?](https://github.com/cyberdeliaAI/kladje/discussions/63) Share a tip or ask a question about Markdown, the preview or working with folders.
+
+For bug reports, include your Kladje version, operating system and steps to reproduce the problem. Leave private documents and personal information out of public reports.
 
 ## License
 
